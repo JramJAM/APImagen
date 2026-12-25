@@ -28,6 +28,8 @@ internal static class ImageFilesTests
             using var preview = ImageFiles.PreviewResult(loaded.Bytes);
             using var pasted = ImageFiles.FromClipboard(preview);
             Check(pasted.MimeType == "image/png" && preview.PixelSize.Width == 3, "Clipboard conversion");
+            Check(pasted.Stamp == null, "Clipboard images have no disk identity");
+            ImageFiles.Verify(pasted);
             using var pixels = SKBitmap.Decode(pasted.Bytes);
             Check(pixels.GetPixel(0, 0) == SKColors.Red && pixels.GetPixel(0, 1).Alpha == 0
                 && pixels.GetPixel(1, 1).Alpha == 127, "Color and transparency");
@@ -56,6 +58,7 @@ internal static class ImageFilesTests
             Check(webp.Width == 3200 && webp.Preview.PixelSize.Width == 1600 && webp.MimeType == "image/png",
                 "WebP resized the upload or failed to scale the preview");
             CheckGallery(sandbox.FullName, folder, source, photo, artwork, webp);
+            CheckCapture(sandbox.FullName, photo, artwork);
 
             File.WriteAllBytes(source, pasted.Bytes);
             string first = ImageFiles.Save(folder, source, pasted.Bytes);
@@ -74,12 +77,14 @@ internal static class ImageFilesTests
             Reject(() => ImageFiles.PreviewResult([1, 2, 3]));
             Reject(() => ImageFiles.Load(Path.Combine(folder, "private-name.png")));
             File.WriteAllBytes(source, new byte[25]);
+            Reject(() => ImageFiles.Capture(source));
             Reject(() => ImageFiles.Load(source));
             Reject(() => ImageFiles.Thumbnail(source, 128));
             using var wide = new SKBitmap(16385, 1);
             wide.Erase(SKColors.Green);
             using var widePng = wide.Encode(SKEncodedImageFormat.Png, 100);
             File.WriteAllBytes(source, widePng.ToArray());
+            Reject(() => ImageFiles.Capture(source));
             Reject(() => ImageFiles.Load(source));
             Reject(() => ImageFiles.Thumbnail(source, 128));
         }
@@ -88,6 +93,50 @@ internal static class ImageFilesTests
 
     [DllImport("libc", EntryPoint = "mkfifo")]
     private static extern int MakePipe(string path, uint mode);
+
+    private static void CheckCapture(string root, string photo, string artwork)
+    {
+        string path = Path.Combine(root, "private-name.jpg");
+        File.Copy(photo, path);
+        var originalTime = File.GetLastWriteTimeUtc(path);
+        var stamp = ImageFiles.Capture(path);
+        Check(stamp.Path == path && stamp.ToString() == "Source file (private)", "Private source identity");
+        using var direct = ImageFiles.Load(path);
+        using var queued = ImageFiles.Load(stamp);
+        using var tile = ImageFiles.Thumbnail(stamp, 100);
+        Check(ReferenceEquals(queued.Stamp, stamp) && direct.Stamp != null &&
+            queued.Bytes.SequenceEqual(direct.Bytes) && tile.PixelSize == direct.Preview.PixelSize,
+            "Captured files retain orientation and upload pixels");
+        using var small = ImageFiles.Load(ImageFiles.Capture(artwork));
+        Check(small.Width == 3200 && small.Preview.PixelSize.Width == 288, "Queued load only shrinks the preview");
+        ImageFiles.Verify(direct);
+        ImageFiles.Verify(stamp);
+
+        void MustReject()
+        {
+            Reject(() => ImageFiles.Verify(direct));
+            Reject(() => ImageFiles.Verify(stamp));
+            Reject(() => ImageFiles.Load(stamp));
+            Reject(() => ImageFiles.Thumbnail(stamp, 100));
+        }
+
+        // Changing just the camera field leaves a valid JPEG with identical pixels,
+        // size and write time. Even this must invalidate the original file identity.
+        var replacement = File.ReadAllBytes(path);
+        replacement[replacement.AsSpan().IndexOf("FixtureCamera"u8)] = (byte)'X';
+        File.WriteAllBytes(path, replacement);
+        File.SetLastWriteTimeUtc(path, originalTime);
+        using var changed = ImageFiles.Load(path);
+        Check(changed.Bytes.SequenceEqual(direct.Bytes) && File.GetLastWriteTimeUtc(path) == originalTime,
+            "Equivalent replacement fixture");
+        MustReject();
+        File.Delete(path);
+        MustReject();
+        Reject(() => ImageFiles.Capture(path));
+        using (var oversized = File.Create(path)) oversized.SetLength(50 * 1024 * 1024 + 1);
+        Reject(() => ImageFiles.Capture(path));
+        MustReject();
+    }
 
     private static void CheckGallery(string root, string empty, string source, string photo, string artwork, SourceImage webp)
     {
@@ -105,6 +154,8 @@ internal static class ImageFilesTests
         {
             File.CreateSymbolicLink(Path.Combine(root, "linked.png"), source);
             Check(MakePipe(Path.Combine(root, "pipe.jpg"), 384) == 0, "Named pipe fixture");
+            Reject(() => ImageFiles.Capture(Path.Combine(root, "linked.png")));
+            Reject(() => ImageFiles.Capture(Path.Combine(root, "pipe.jpg")));
         }
         if (OperatingSystem.IsWindows())
         {

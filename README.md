@@ -4,7 +4,7 @@
 
 JAM APImagen lets you apply one prompt to a series of photos or illustrations on Windows or Linux. Open one image or import a folder into **Quick Edit**. Edit one picture at a time, combine several pictures into one result, or apply the same instructions separately to a group. Up to three edits can run at once. Your originals stay untouched.
 
-When you select **Apply prompt**, the app sends your prompt, selected settings and prepared images directly to the OpenAI Images API. **Each request can incur API charges.** OpenAI bills API use separately from a ChatGPT subscription.
+**Apply prompt**, **Retry** and **Retry failed** authorize requests to the OpenAI Images API. Each request sends your prompt, chosen settings and prepared images directly to OpenAI and can incur API charges. OpenAI bills API use separately from a ChatGPT subscription.
 
 ## Getting Started
 
@@ -42,22 +42,46 @@ After **Import folder**, choose a button beside **Quick Edit**. Check the count 
 | **Combined Batch** | **1 paid request**, 1 result | Put the subject from one photo into a scene from another. |
 | **Split Batch** | **3 paid requests**, 3 separate results if all succeed | Give each picture the same lighting, framing or style. |
 
-1. Click thumbnails in the order you want. A border and number mark each pick. Click again to remove it. The numbers adjust automatically. You can switch between batch modes without losing the order.
+1. Click thumbnails in the order you want. A border and number mark each pick. Click again to remove it. In **Split Batch**, **Select all** adds every remaining image in gallery order. The app checks the files locally. On a large folder this can take a while.
 2. For **Combined Batch**, refer to the numbers in your prompt. For example, “Place the balloon from image 1 over the dunes in image 2.” All selected sources travel together in one edit. For **Split Batch**, write instructions that make sense for each picture on its own.
-3. Review the selected count, paid requests, prompt, settings and **Save to** folder. Select **Apply prompt** or press **Ctrl+Enter** once. Choosing a mode or selecting pictures never sends an edit. The app checks the whole selection and destination before adding any jobs. Once accepted, the selection clears and the mode stays on for your next group.
-4. Follow **Results**. A combined edit has one card. Hover over its title to see the source names in order. A split batch has one card per source. Each can succeed or fail independently, even if another finishes first.
+3. Review the selected count, paid requests, prompt, settings and **Save to** folder. Select **Apply prompt** or press **Ctrl+Enter** once. Choosing a mode or selecting pictures never sends an edit. Once the app accepts your group, it clears the unlocked selections and keeps the current mode for your next group.
+4. Follow **Results**. A combined edit has one card. It initially shows the last source so you can tell pairs apart. Hover over its title to see all the source names in order. A split batch has one card per source. Each can succeed or fail independently, even if another finishes first.
 
-![Combined Batch with three numbered selections, a one-request summary and four independent edits in Results. Sunburst 2.6, Max quality, High complexity and Low moderation are selected.](docs/screenshots/quick-edit.png)
+### Keep a reference image selected
 
-**Clear** removes the current picks. To return to ordinary Quick Edit, choose **Single edit** or click the active batch button again. You can scroll the results separately or import another folder while edits run.
+In **Combined Batch**, every selected thumbnail starts with an open padlock at the upper right. Click the padlock to keep that picture selected after submission. The small number at the upper left shows its position in the prompt.
 
-### Queue limits and saving
+1. Select a reference picture and lock it. Select a second picture. Apply your prompt.
+2. The locked reference stays selected. Choose a third picture and apply again immediately, even while the first request is running. You get two independent edits, each with the same reference.
+3. Lock more than one picture if you need to. The retained pictures keep their relative order and are renumbered from 1. To submit the retained pictures by themselves, change the prompt or a setting first.
+4. Click a closed padlock to unlock the picture. It stays selected for the next edit, then clears. A failed check before submission leaves the selection intact.
 
-- **Combined Batch** accepts up to 16 images and uses one queue slot. **Split Batch** needs one free slot for every selection. The app never drops extra images or converts an oversized combined edit into separate paid requests.
-- The queue holds up to **12 unfinished jobs** in total, including results waiting to be saved, and up to **256 MiB of prepared inputs**. Up to three requests run together. If the group will not fit, wait for space or select fewer pictures. You cannot resubmit a source while its edit or save is pending.
-- **Clear finished** removes saved and failed cards from this session. It keeps files on disk, queued and running edits, and results that still need saving.
+![Combined Batch with a locked balloon, two unlocked selections and a one-request summary. Sunburst 2.6, Max quality, High complexity and Low moderation are selected.](docs/screenshots/quick-edit.png)
 
-The gallery and job list live only in the current session. Keep the window open until all jobs finish. If a save fails, select **Retry save** on that card to save the existing result in the folder currently shown under **Save to**. This sends no new request. A failed OpenAI request is never retried automatically.
+**Clear** removes all current picks and locks. Switching between Combined and Split keeps the selected pictures in order and removes locks. **Single edit**, clicking the active mode again, importing a folder or opening a single file resets the batch selection. These actions leave submitted edits alone.
+
+### Run a long queue
+
+- **Split Batch** has no fixed selection or queue length limit. The app accepts the whole group and automatically runs up to **three requests at a time** across all modes. You can add more edits while others run. One **Combined Batch** request can contain up to **16 images**. The app never splits it into separate paid edits.
+- Each entry keeps its own instructions, settings, source order and save folder. Leave the original files in place. The app checks that each file still matches the selected copy as it loads the pixels. A changed or missing source fails locally, and later entries continue.
+- **Stop pending** cancels all unsent requests, including pending retries. It leaves completed results alone. Already submitted requests still finish and may incur charges.
+- **Clear finished** removes saved, failed and stopped cards and their retry actions. It leaves files on disk, pending jobs and images waiting for a local save intact.
+
+### Retry a failed edit or save
+
+| Action | What happens | API charges |
+| --- | --- | --- |
+| **Retry** on a failed card | Adds that edit to the end of the queue. A combined edit repeats the original group. A split edit repeats just that picture. | One new request if sent |
+| **Retry failed (number)** | Adds all eligible failures to the end in their original order. The number shows how many new requests you are authorizing. | Up to the displayed number of requests |
+| **Retry save** | Saves an image already returned by OpenAI to the folder currently shown under **Save to**. | No new request |
+
+![Results showing a failed generation with Retry, three active requests, one queued edit and the Stop pending, Retry failed and Clear finished buttons](docs/screenshots/queue.png)
+
+Generation retries use the **original** prompt, settings, images and destination with your **current** API key. Changing the editor does not change a retry. Restore a missing or changed original before trying again. If you need different instructions or settings after a rejection, start a new edit. Check your [API usage](https://platform.openai.com/usage) after a lost response. An earlier request may already have been billed.
+
+The app never automatically retries an edit. Each failed attempt can be retried once. If the new attempt fails, only that new card becomes eligible. Successful, stopped and unfinished jobs and save-only failures are excluded.
+
+The gallery, locks, queue and retries last only for this session. Keep the app open to finish your work. If three returned images need saving, the app pauses new transfers to protect the results in memory. Choose a writable folder and use **Retry save** to continue. Earlier queued edits keep their original destination.
 
 ### Edit one image or replace it as you go
 
@@ -102,7 +126,7 @@ The examples above are demo themes. Your library starts empty. Both versions kee
 | **Ctrl+O** | Choose or replace the source. |
 | **Ctrl+Shift+O** | Import a folder into Quick Edit. |
 | **Arrow keys**, **Home**, **End** | Move between focused gallery thumbnails. In a batch this moves focus without changing the selection. |
-| **Space** or **Enter** | Add or remove the focused thumbnail in batch mode. |
+| **Space** or **Enter** | Select the focused thumbnail or toggle its focused lock. Use **Tab** to reach the lock. |
 | **Ctrl+Shift+V** | Paste a copied image or file, even while typing a prompt. |
 | **Ctrl+V** | Paste text in the prompt or paste an image when focus is elsewhere in the editor. |
 | **Ctrl+Enter** | Apply the prompt to the selected image or batch. If the main button says **Retry save**, save the existing result locally. |
@@ -125,7 +149,7 @@ This repository currently provides source code. A GitHub source ZIP needs to be 
 
 - **Apply prompt is unavailable** — Select valid images, wait for preparation to finish and enter a prompt of up to 32,000 characters. If replacing the image fails, choose it again before applying.
 - **Empty gallery or unavailable thumbnail** — Check that the folder contains supported images directly inside it. Damaged images do not stop you from selecting another. Import the folder again to refresh its contents.
-- **Queue full** — Wait for an edit to finish or save a pending result. Resolve individual failures in the results list. Choosing another image never cancels a submitted job.
+- **Queue appears paused** — Check for results marked **Needs save**. Free space or choose a writable folder, then retry saving those images. For a large selection, wait for the local file checks to complete.
 - **Theme will not import** — Use a version 2 export with five colors and all 40 color roles. The file and saved library each have a 2 MiB limit. The library holds up to 256 themes. IDs must be unique inside the file. Existing IDs are skipped.
 - **Image is too large** — Use a still image up to 50 MiB, 50 megapixels and 16,384 pixels per side. The prepared upload must also fit the API data URL limit, roughly 15 MiB of image data. Export a smaller JPEG copy if necessary.
 - **Retry save appears** — Keep the app open. Free some space or choose another folder with **Change…**, then select **Retry save**. The result stays in memory and saving it again makes no API request. Closing and discarding it loses that result.

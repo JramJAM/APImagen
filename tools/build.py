@@ -17,7 +17,8 @@ from privacy import approved_images, git, history, require, snapshot
 
 MANUAL = ("LICENSE", "README.md", "THIRD-PARTY-NOTICES.txt", "docs/DEVELOPMENT.md",
           "docs/screenshots/workspace.png", "docs/screenshots/saved-edit.png",
-          "docs/screenshots/quick-edit.png", "docs/screenshots/themes.png")
+          "docs/screenshots/quick-edit.png", "docs/screenshots/themes.png",
+          "docs/screenshots/queue.png")
 LAUNCHER = "packaging/linux/launch.sh"
 
 

@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -29,18 +30,41 @@ public partial class MainWindow
         };
         public readonly Border Order = new()
         {
-            Width = 28, Height = 28, Margin = new Thickness(4),
+            MinWidth = 28, Height = 28, Padding = new Thickness(4, 0), Margin = new Thickness(4),
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top
         };
         public readonly Border Badge = new()
         {
             Padding = new Thickness(6, 2), Margin = new Thickness(4),
-            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom
         };
+        public readonly ToggleButton LockButton = new()
+        {
+            Classes = { "photoLock" }, IsVisible = false, Width = 32, Height = 32,
+            Padding = default, CornerRadius = new CornerRadius(8),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center
+        };
+        private readonly PathIcon lockIcon = new() { Width = 18, Height = 18, Margin = default };
         public bool Prepared { get; private set; }
+        public int Generation { get; set; }
+
+        public void UpdateLock(bool visible, bool locked, string name)
+        {
+            LockButton.IsChecked = visible && locked;
+            LockButton.IsVisible = visible;
+            if (!visible) return;
+            lockIcon.Data = (Geometry)Application.Current!.Resources[locked ? "LockedIcon" : "UnlockedIcon"]!;
+            LockButton.Content = lockIcon;
+            AutomationProperties.SetName(LockButton, locked ? $"Unlock {name}" : $"Lock {name}");
+            ToolTip.SetTip(LockButton, locked
+                ? "Unlock to deselect after the next combined edit"
+                : "Lock to keep selected after each combined edit");
+        }
 
         public void Show(Bitmap? bitmap, bool prepared)
         {
+            if (prepared) Generation++;
             var old = Image.Source as Bitmap;
             Image.Source = bitmap;
             old?.Dispose();
@@ -162,6 +186,7 @@ public partial class MainWindow
             var expired = tiles[i];
             tiles.Remove(i);
             Tiles.Children.Remove(expired.Button);
+            Tiles.Children.Remove(expired.LockButton);
             expired.Remove();
         }
         for (int i = first; i < last; i++)
@@ -171,15 +196,21 @@ public partial class MainWindow
                 tile = CreateTile(i);
                 tiles.Add(i, tile);
                 Tiles.Children.Add(tile.Button);
-                if (picks.Find(p => p.Index == i) is { Image: not null } pick) ShowPick(tile, pick);
+                // Sibling controls keep lock clicks and keyboard activation separate from selection.
+                Tiles.Children.Add(tile.LockButton);
+                if (LookupPick(i) is { Image: not null } pick) ShowPick(tile, pick);
                 else if (i == selected && source != null) ShowPreparedTile(tile, source);
-                else _ = DecodeTileAsync(tile, gallery[i], tile.Lifetime.Token);
+                else _ = DecodeTileAsync(tile, gallery[i], tile.Lifetime.Token, LookupPick(i)?.Stamp);
             }
             var button = tile.Button;
             button.Width = tileWidth - 8;
             button.Height = tileHeight - 8;
-            Canvas.SetLeft(button, i % columns * tileWidth);
-            Canvas.SetTop(button, i / columns * tileHeight);
+            double left = i % columns * tileWidth, top = i / columns * tileHeight;
+            Canvas.SetLeft(button, left);
+            Canvas.SetTop(button, top);
+            const double inset = 11;
+            Canvas.SetLeft(tile.LockButton, left + tileWidth - inset - tile.LockButton.Width);
+            Canvas.SetTop(tile.LockButton, top + inset);
         }
     }
 
@@ -205,9 +236,20 @@ public partial class MainWindow
         };
         tile.Button.Classes.Add("tile");
         ToolTip.SetTip(tile.Button, name);
+        AutomationProperties.SetAutomationId(tile.LockButton, $"LockImage{index}");
+        tile.LockButton.Click += (_, e) =>
+        {
+            e.Handled = true;
+            if (!tile.LockButton.IsVisible || !tiles.TryGetValue(index, out var current) || current != tile) return;
+            ToggleLock(index);
+            // Restore the model value if an in-progress operation prevented the change.
+            ShowSelection(tile, index);
+        };
         ShowSelection(tile, index);
         tile.Button.Click += async (_, _) => await SelectImageAsync(index);
-        tile.Button.KeyDown += (_, e) =>
+        tile.Button.KeyDown += Navigate;
+        tile.LockButton.KeyDown += Navigate;
+        void Navigate(object? sender, KeyEventArgs e)
         {
             if (e.KeyModifiers != KeyModifiers.None) return;
             int next = e.Key switch
@@ -225,19 +267,20 @@ public partial class MainWindow
             RenderTiles();
             if (tiles.TryGetValue(next, out var target)) target.Button.Focus();
             if (batchMode == BatchMode.Single) _ = SelectImageAsync(next);
-        };
+        }
         return tile;
     }
 
-    private async Task DecodeTileAsync(Tile tile, string path, CancellationToken token)
+    private async Task DecodeTileAsync(Tile tile, string path, CancellationToken token, SourceStamp? stamp = null)
     {
+        int generation = ++tile.Generation;
         try
         {
             await thumbnailSlots.WaitAsync(token);
             try
             {
-                var bitmap = await Task.Run(() => ImageFiles.Thumbnail(path, 288), token);
-                if (token.IsCancellationRequested || tile.Prepared) bitmap.Dispose();
+                var bitmap = await Task.Run(() => stamp == null ? ImageFiles.Thumbnail(path, 288) : ImageFiles.Thumbnail(stamp, 288), token);
+                if (token.IsCancellationRequested || tile.Generation != generation || stamp == null && tile.Prepared) bitmap.Dispose();
                 else tile.Show(bitmap, false);
             }
             finally { thumbnailSlots.Release(); }
@@ -245,7 +288,7 @@ public partial class MainWindow
         catch (OperationCanceledException) { }
         catch (Exception)
         {
-            if (!token.IsCancellationRequested && !tile.Prepared) tile.Show(null, false);
+            if (!token.IsCancellationRequested && tile.Generation == generation && (stamp != null || !tile.Prepared)) tile.Show(null, false);
         }
     }
 

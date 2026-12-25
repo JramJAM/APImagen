@@ -15,6 +15,12 @@
     <Style Selector="ToggleButton.batch:checked">
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
+    <Style Selector="ListBox#JobList ListBoxItem">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Focusable" Value="False" />
+    </Style>
     <Style Selector="Border.order">
       <Setter Property="Background" Value="{DynamicResource Surface}" />
       <Setter Property="CornerRadius" Value="14" />
@@ -141,7 +147,8 @@
               <DockPanel Grid.Row="2" x:Name="BatchFooter" Margin="12,0" MinHeight="46" IsVisible="False">
                 <Button DockPanel.Dock="Right" Content="Single edit" x:Name="SingleButton" Click="SingleClick" ToolTip.Tip="Return to choosing one image at a time" />
                 <Button DockPanel.Dock="Right" Content="Clear" x:Name="ClearSelectionButton" Click="ClearSelectionClick" Margin="6,0" ToolTip.Tip="Clear this selection" />
-                <TextBlock x:Name="SelectionInfo" Classes="secondary" />
+                <Button DockPanel.Dock="Right" x:Name="SelectAllButton" Content="Select all" Click="SelectAllClick" ToolTip.Tip="Select every image in the gallery without sending any edits" />
+                <TextBlock x:Name="SelectionInfo" Classes="secondary" TextTrimming="CharacterEllipsis" />
               </DockPanel>
             </Grid>
           </Border>
@@ -195,7 +202,7 @@
               <DockPanel Margin="16,11,12,11" MinHeight="34">
                 <TextBlock Text="Results" FontWeight="SemiBold" FontSize="17" VerticalAlignment="Center" />
                 <Button x:Name="DetailButton" Content="Preview" DockPanel.Dock="Right" Click="DetailClick" />
-                <TextBlock x:Name="JobCount" Classes="secondary" Margin="10,0,0,0" />
+                <TextBlock x:Name="JobCount" Classes="secondary" Margin="10,0,0,0" TextTrimming="CharacterEllipsis" />
               </DockPanel>
               <Grid Grid.Row="1" Background="{DynamicResource CanvasFill}">
                 <StackPanel x:Name="EmptyJobs" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8">
@@ -203,15 +210,19 @@
                   <TextBlock Text="Choose a thumbnail to begin" FontSize="16" HorizontalAlignment="Center" />
                   <TextBlock x:Name="GalleryHint" Text="Apply the prompt to one image at a time." Classes="secondary" HorizontalAlignment="Center" />
                 </StackPanel>
-                <ScrollViewer x:Name="ResultScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                  <ItemsControl x:Name="JobList" Margin="10,3,12,10">
-                    <ItemsControl.ItemTemplate>
+                <ListBox x:Name="JobList" Margin="10,3,8,10" Background="Transparent" BorderThickness="0"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                         AutomationProperties.Name="Edit results">
+                    <ListBox.ItemsPanel>
+                      <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+                    <ListBox.ItemTemplate>
                       <DataTemplate x:DataType="local:EditJob">
                         <Border Classes="panel" Margin="0,7,0,0" Padding="8">
                           <Grid ColumnDefinitions="90,*,Auto" RowDefinitions="Auto,Auto">
                             <Border CornerRadius="5" Background="{DynamicResource CanvasFill}" ClipToBounds="True" Height="64">
                               <Grid>
-                                <Image Source="{Binding Thumbnail}" Stretch="Uniform" AutomationProperties.Name="Edit preview" />
+                                <local:JobPreview Stretch="Uniform" AutomationProperties.Name="Edit preview" />
                                 <TextBlock Text="No preview" Classes="secondary" HorizontalAlignment="Center"
                                            IsVisible="{Binding PreviewUnavailable}" />
                               </Grid>
@@ -228,6 +239,12 @@
                               <Button Click="JobOpenClick" Padding="10,6" Content="Open" ToolTip.Tip="Open the saved PNG" />
                               <Button Click="JobShowClick" Padding="10,6" Content="Show file" ToolTip.Tip="Show this PNG in your file manager" />
                             </StackPanel>
+                            <StackPanel Grid.Column="2" Spacing="3" IsVisible="{Binding IsFailed}" VerticalAlignment="Center">
+                              <Button Click="RetryEditClick" Content="Retry" IsEnabled="{Binding CanRetry}" HorizontalAlignment="Right"
+                                      AutomationProperties.Name="Retry this edit as a new paid request at the end of the queue"
+                                      ToolTip.Tip="Queue the original edit again at the end. This is a new request and can incur API charges." />
+                              <TextBlock Text="{Binding RetryLabel}" FontSize="11" HorizontalAlignment="Right" />
+                            </StackPanel>
                             <Button Grid.Column="2" Click="RetryClick" Content="Retry save" IsVisible="{Binding NeedsSave}"
                                     ToolTip.Tip="Save in the current folder without a new API request" />
                             <ProgressBar Grid.Column="2" Width="104" MinWidth="0" Height="4" IsIndeterminate="{Binding IsWorking}"
@@ -237,15 +254,21 @@
                           </Grid>
                         </Border>
                       </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                </ScrollViewer>
+                    </ListBox.ItemTemplate>
+                </ListBox>
               </Grid>
-              <DockPanel Grid.Row="2" Margin="14,0,10,0" MinHeight="46">
-                <Button DockPanel.Dock="Right" x:Name="ClearButton" Content="Clear finished" Click="ClearClick"
-                        ToolTip.Tip="Remove saved and failed cards only. Your files stay on disk." />
-                <TextBlock x:Name="Summary" Classes="secondary" Margin="0,0,8,0" />
-              </DockPanel>
+              <Grid Grid.Row="2" Margin="12,0,10,0" MinHeight="46" RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto"
+                    SizeChanged="ResultsResized">
+                <TextBlock x:Name="Summary" Classes="secondary" Margin="0,0,6,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                <WrapPanel x:Name="ResultActions" HorizontalAlignment="Right" Grid.Column="1" MinHeight="46" VerticalAlignment="Center">
+                  <Button x:Name="StopButton" Click="StopClick" Content="Stop pending" Margin="0,6,6,6" Padding="9,6"
+                          ToolTip.Tip="Stop all unsent requests. Already submitted edits will finish." />
+                  <Button x:Name="RetryFailedButton" Click="RetryFailedClick" Content="Retry failed (0)" Margin="0,6,6,6" Padding="9,6"
+                          ToolTip.Tip="Append a new paid request for each eligible failed edit, in queue order. API charges apply." />
+                  <Button x:Name="ClearButton" Content="Clear finished" Click="ClearClick" Margin="0,6" Padding="9,6"
+                          ToolTip.Tip="Remove saved, stopped and failed cards, including their retry actions. Your files stay on disk." />
+                </WrapPanel>
+              </Grid>
             </Grid>
             </Grid>
           </Border>
@@ -301,6 +324,8 @@
           </Grid>
         </Grid>
         <StackPanel Grid.Row="3">
+          <TextBlock x:Name="PauseNotice" IsVisible="False" Margin="0,10,0,0" Foreground="{DynamicResource Warning}" TextWrapping="Wrap"
+                     Text="Queue paused to protect unsaved results. Retry a save to continue, or stop pending edits." />
           <TextBlock x:Name="BatchProblem" IsVisible="False" Margin="0,10,0,0" Foreground="{DynamicResource Warning}" TextWrapping="Wrap" />
           <TextBlock x:Name="Notice" IsVisible="False" Margin="0,10,0,0" Foreground="{DynamicResource Warning}" TextWrapping="Wrap" />
         </StackPanel>

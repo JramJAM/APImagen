@@ -1,5 +1,6 @@
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using Avalonia;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
@@ -7,14 +8,25 @@ using SkiaSharp;
 
 namespace APImagen;
 
+// Session-only identity for an original file. Never include it in a request or profile.
+internal sealed class SourceStamp(string path, byte[] digest)
+{
+    internal string Path { get; } = path;
+    internal bool Matches(ReadOnlySpan<byte> hash) => hash.SequenceEqual(digest);
+    public override string ToString() => "Source file (private)";
+}
+
 internal sealed record SourceImage(string Name, byte[] Bytes, string MimeType,
     Bitmap Preview, int Width, int Height) : IDisposable
 {
+    internal SourceStamp? Stamp { get; init; }
     public void Dispose() => Preview.Dispose();
     public override string ToString() => "Source image (private)";
 }
 
-internal sealed class ImageFileException(string message) : Exception(message) { }
+internal class ImageFileException(string message) : Exception(message) { }
+internal sealed class InvalidResultException() : ImageFileException(
+    "OpenAI did not return a usable PNG. Check your API usage before trying again.") { }
 
 internal static class ImageFiles
 {
@@ -56,11 +68,77 @@ internal static class ImageFiles
             (StatAt(currentDirectory, path, noFollow, type, out var status) == 0 && (status.Mode & 0xf000) == 0x8000);
     }
 
-    public static SourceImage Load(string path, int previewEdge = 1600) =>
-        ReadFile(path, codec => Prepare(Path.GetFileName(path), codec, previewEdge));
+    private const string Changed = "The source image changed or is unavailable. Select it again to continue.";
+
+    // The queue only retains a path and digest. Read exactly the initial length, even
+    // if another process keeps appending, and validate the header without decoding pixels.
+    public static SourceStamp Capture(string path) => ReadFile(path, (fullPath, input, length) =>
+    {
+        var stamp = new SourceStamp(fullPath, Fingerprint(input, length));
+        input.Position = 0;
+        return ReadCodec(input, codec =>
+        {
+            CheckDimensions(codec.Info.Width, codec.Info.Height);
+            return stamp;
+        });
+    });
+
+    private static byte[] Fingerprint(FileStream input, int length)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        Span<byte> buffer = stackalloc byte[32 * 1024];
+        while (length > 0)
+        {
+            var block = buffer[..Math.Min(length, buffer.Length)];
+            input.ReadExactly(block);
+            hash.AppendData(block);
+            length -= block.Length;
+        }
+        if (input.ReadByte() != -1) throw new ImageFileException(Changed);
+        return hash.GetHashAndReset();
+    }
+
+    public static void Verify(SourceImage source)
+    {
+        // Clipboard input has no backing file.
+        if (source.Stamp is { } stamp) Verify(stamp);
+    }
+
+    public static void Verify(SourceStamp stamp)
+    {
+        if (!ReadFile(stamp.Path, (_, input, length) => stamp.Matches(Fingerprint(input, length)), queued: true))
+            throw new ImageFileException(Changed);
+    }
+
+    public static SourceImage Load(string path, int previewEdge = 1600) => Load(path, null, previewEdge);
+
+    public static SourceImage Load(SourceStamp stamp, int previewEdge = 288) => Load(stamp.Path, stamp, previewEdge);
+
+    private static SourceImage Load(string path, SourceStamp? stamp, int previewEdge) =>
+        ReadSnapshot(path, stamp, (identity, codec) =>
+            Prepare(Path.GetFileName(identity.Path), codec, previewEdge) with { Stamp = identity });
+
+    private static T ReadSnapshot<T>(string path, SourceStamp? stamp, Func<SourceStamp, SKCodec, T> read) =>
+        ReadFile(path, (fullPath, input, length) =>
+        {
+            // Hash and decode the same immutable snapshot, never a second open of the path.
+            byte[] bytes = new byte[length];
+            input.ReadExactly(bytes);
+            var digest = SHA256.HashData(bytes);
+            if (input.ReadByte() != -1 || (stamp != null && !stamp.Matches(digest)))
+                throw new ImageFileException(Changed);
+            using var snapshot = new MemoryStream(bytes, writable: false);
+            return ReadCodec(snapshot, codec => read(stamp ?? new SourceStamp(fullPath, digest), codec));
+        }, queued: stamp != null);
+
+    public static Bitmap Thumbnail(SourceStamp stamp, int edge) =>
+        ReadSnapshot(stamp.Path, stamp, (_, codec) => DecodeThumbnail(codec, edge));
 
     public static Bitmap Thumbnail(string path, int edge) =>
-        ReadFile(path, codec => Decode(codec, edge, pixels => Preview(pixels, edge, codec.EncodedOrigin)));
+        ReadFile(path, (_, input, _) => ReadCodec(input, codec => DecodeThumbnail(codec, edge)));
+
+    private static Bitmap DecodeThumbnail(SKCodec codec, int edge) =>
+        Decode(codec, edge, pixels => Preview(pixels, edge, codec.EncodedOrigin));
 
     public static Bitmap Thumbnail(Bitmap preview, int edge)
     {
@@ -72,22 +150,32 @@ internal static class ImageFiles
         catch (Exception) { throw new ImageFileException("Could not make a thumbnail."); }
     }
 
-    private static T ReadFile<T>(string path, Func<SKCodec, T> read)
+    private static T ReadFile<T>(string path, Func<string, FileStream, int, T> read, bool queued = false)
     {
         try
         {
-            using var input = File.OpenRead(path);
-            if (input.Length > 50 * 1024 * 1024)
-                throw new ImageFileException("Choose an image file of 50 MiB or less.");
-            using var codec = SKCodec.Create(input);
-            if (codec?.EncodedFormat is not (SKEncodedImageFormat.Png or SKEncodedImageFormat.Jpeg or SKEncodedImageFormat.Webp))
-                throw new ImageFileException("Choose a PNG, JPEG or WebP image.");
-            return read(codec);
+            string fullPath = Path.GetFullPath(path);
+            if (!IsRegularFile(fullPath) || (File.GetAttributes(fullPath) &
+                (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Device)) != 0)
+                throw new InvalidDataException();
+            using var input = File.OpenRead(fullPath);
+            long length = input.Length;
+            if (length > 50 * 1024 * 1024)
+                throw new ImageFileException(queued ? Changed : "Choose an image file of 50 MiB or less.");
+            return read(fullPath, input, (int)length);
         }
         catch (Exception ex) when (ex is not ImageFileException)
         {
-            throw new ImageFileException("Could not open the image. Check access or export a new PNG or JPEG copy.");
+            throw new ImageFileException(queued ? Changed : "Could not open the image. Check access or export a new PNG or JPEG copy.");
         }
+    }
+
+    private static T ReadCodec<T>(Stream input, Func<SKCodec, T> read)
+    {
+        using var codec = SKCodec.Create(input);
+        if (codec?.EncodedFormat is not (SKEncodedImageFormat.Png or SKEncodedImageFormat.Jpeg or SKEncodedImageFormat.Webp))
+            throw new ImageFileException("Choose a PNG, JPEG or WebP image.");
+        return read(codec);
     }
 
     public static SourceImage FromClipboard(Bitmap image)
@@ -113,9 +201,10 @@ internal static class ImageFiles
         {
             using var stream = new MemoryStream(png, writable: false);
             using var codec = SKCodec.Create(stream);
-            if (codec?.EncodedFormat != SKEncodedImageFormat.Png) throw new InvalidDataException();
-            return Decode(codec, edge, pixels => Preview(pixels, edge));
+            if (codec?.EncodedFormat != SKEncodedImageFormat.Png) throw new InvalidResultException();
+            return Decode(codec, edge, pixels => Preview(pixels, edge), result: true);
         }
+        catch (InvalidResultException) { throw; }
         catch (Exception)
         {
             throw new ImageFileException("Could not preview the returned PNG. Check the saved file before editing again.");
@@ -128,7 +217,7 @@ internal static class ImageFiles
             throw new ImageFileException("Choose an image up to 50 megapixels and 16,384 pixels per side.");
     }
 
-    private static T Decode<T>(SKCodec codec, int edge, Func<SKBitmap, T> consume)
+    private static T Decode<T>(SKCodec codec, int edge, Func<SKBitmap, T> consume, bool result = false)
     {
         var info = codec.Info;
         CheckDimensions(info.Width, info.Height);
@@ -143,8 +232,13 @@ internal static class ImageFiles
         {
             using var bitmap = new SKBitmap(size.Width, size.Height, SKColorType.Bgra8888,
                 info.IsOpaque ? SKAlphaType.Opaque : SKAlphaType.Premul);
-            if (codec.GetPixels(bitmap.Info, bitmap.GetPixels()) != SKCodecResult.Success)
+            var decoded = codec.GetPixels(bitmap.Info, bitmap.GetPixels());
+            if (decoded != SKCodecResult.Success)
+            {
+                if (result && decoded is SKCodecResult.IncompleteInput or SKCodecResult.ErrorInInput or SKCodecResult.InvalidInput)
+                    throw new InvalidResultException();
                 throw new ImageFileException("Cannot decode this image. Try a fresh PNG or JPEG copy.");
+            }
             return consume(bitmap);
         }
         // Some codecs require a full decode even for a thumbnail. Bound peak memory

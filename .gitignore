@@ -26,6 +26,7 @@
 !/assets/APImagen.ico
 !/assets/APImagen.png
 !/docs/DEVELOPMENT.md
+!/docs/screenshots/queue.png
 !/docs/screenshots/quick-edit.png
 !/docs/screenshots/saved-edit.png
 !/docs/screenshots/themes.png
@@ -44,6 +45,7 @@
 !/src/EditQueue.cs
 !/src/ImageClient.cs
 !/src/ImageFiles.cs
+!/src/JobPreview.cs
 !/src/KeyWindow.axaml
 !/src/KeyWindow.axaml.cs
 !/src/LicenseWindow.axaml
@@ -62,6 +64,7 @@
 !/tests/ImageClientTests.cs
 !/tests/ImageFilesTests.cs
 !/tests/Program.cs
+!/tests/QueueTests.cs
 !/tests/QuickEditTests.cs
 !/tests/SampleArt.cs
 !/tests/ThemeTests.cs

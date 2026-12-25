@@ -118,7 +118,7 @@ internal sealed class ImageClient : IDisposable
                 && data.ValueKind == JsonValueKind.Array && data.GetArrayLength() == 1
                 && data[0].ValueKind == JsonValueKind.Object && data[0].TryGetProperty("b64_json", out var encoded)
                 && encoded.ValueKind == JsonValueKind.String && encoded.TryGetBytesFromBase64(out var png)
-                && png.Length >= 33 && png.AsSpan().StartsWith(PngHeader))
+                && png.Length > 45 && png.AsSpan().StartsWith(PngHeader) && png.AsSpan().EndsWith(PngEnd))
                 return png;
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
@@ -136,6 +136,7 @@ internal sealed class ImageClient : IDisposable
         throw new EditException("OpenAI did not return a usable PNG. Check your API usage before trying again.");
     }
 
+    private static ReadOnlySpan<byte> PngEnd => [0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130];
     private static ReadOnlySpan<byte> PngHeader =>
         [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82];
 

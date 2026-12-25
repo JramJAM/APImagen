@@ -67,7 +67,7 @@ public partial class MainWindow : Window
         }
         timer.Tick += (_, _) =>
         {
-            foreach (var job in queue.Jobs.Where(j => j.IsBusy)) job.Tick();
+            queue.Tick();
             if (current != null) Elapsed.Text = current.Time + " elapsed";
         };
 
@@ -83,6 +83,8 @@ public partial class MainWindow : Window
         Configure(Quality, EditOptions.Qualities, settings.Options.Quality);
         Configure(Complexity, EditOptions.Complexities, settings.Options.Complexity);
         Configure(Moderation, EditOptions.Moderations, settings.Options.Moderation);
+        foreach (var box in new[] { Model, Quality, Complexity, Moderation })
+            box.SelectionChanged += (_, _) => { retainedOnly = false; UpdateControls(); };
         Prompt.Text = settings.Prompt;
         initialized = true;
         UpdateControls();
@@ -150,12 +152,11 @@ public partial class MainWindow : Window
         CharacterCount.Text = $"{count:N0} / 32,000";
         if (count > 32000) CharacterCount.Text = "Shorten the prompt  ·  " + CharacterCount.Text;
         bool retry = current?.NeedsSave == true && !InGallery;
-        ApplyLabel.Text = retry ? "Retry save" : current?.IsBusy == true ? current.Status :
-            queue.Full ? "Queue full" : "Apply prompt";
+        ApplyLabel.Text = retry ? "Retry save" : current?.IsBusy == true ? current.Status : "Apply prompt";
         ToolTip.SetTip(ApplyButton, retry ? "Save this result locally without another API request" :
-            queue.Full ? "Finish or save existing jobs first" : "Send the selected source and prompt to OpenAI for one paid edit");
+            "Send the selected source and prompt to OpenAI for one paid edit");
         ApplyButton.IsEnabled = CanReplace && (retry || (source != null && current?.IsBusy != true &&
-            current?.NeedsSave != true && !queue.Full && !string.IsNullOrWhiteSpace(Prompt.Text) && count <= 32000));
+            current?.NeedsSave != true && queue.Pending(sourceId) == null && !string.IsNullOrWhiteSpace(Prompt.Text) && count <= 32000));
         EmptySource.IsVisible = source == null;
         bool working = current?.IsBusy == true;
         EmptyResult.IsVisible = !working && ResultPreview.Source == null;
@@ -166,27 +167,57 @@ public partial class MainWindow : Window
         bool list = InGallery || (total > 0 && (showJobs || current == null));
         ResultDetail.IsVisible = !list;
         ResultList.IsVisible = list;
-        DetailButton.IsVisible = current != null && !InGallery;
-        HistoryButton.IsVisible = total > 1;
+        DetailButton.IsVisible = current != null && !current.IsFailed && !InGallery;
+        HistoryButton.IsVisible = total > 1 || current?.IsFailed == true;
         HistoryButton.Content = $"All ({total})";
         EmptyJobs.IsVisible = total == 0;
-        ClearButton.IsEnabled = queue.Jobs.Any(j => j.IsSaved || j.State == EditState.Failed);
-        int queued = queue.Jobs.Count(j => j.State == EditState.Queued);
-        int active = queue.Jobs.Count(j => j.IsBusy) - queued;
-        int saved = queue.Jobs.Count(j => j.IsSaved);
-        int issues = total - active - queued - saved;
-        JobCount.Text = total == 0 ? "" : $"{total}  ·  {active} active  ·  {queued} queued";
-        Summary.Text = total == 0 ? "Up to 3 edits at once" : $"{saved} saved" +
-            (issues > 0 ? $"  ·  {issues} need attention" : "") + (queue.Full ? "  ·  Queue full" : "");
-        if (source != null && source.Bytes.LongLength > queue.AvailableBytes && !retry)
-        {
-            ApplyButton.IsEnabled = false;
-            ApplyLabel.Text = "Queue full";
-        }
+        ClearButton.IsEnabled = queue.Saved + queue.Failed + queue.Stopped != 0;
+        StopButton.IsVisible = StopButton.IsEnabled = queue.Stoppable > 0 || submitting is { IsCancellationRequested: false };
+        RetryFailedButton.Content = $"Retry failed ({queue.RetryCount:N0})";
+        RetryFailedButton.IsEnabled = queue.RetryCount > 0;
+        int issues = queue.Unsaved + queue.RetryCount;
+        JobCount.Text = total == 0 ? "" : $"{total:N0}  ·  {queue.Active} active  ·  {queue.Queued:N0} queued";
+        Summary.Text = total == 0 ? "Up to 3 edits at once" : $"{queue.Saved:N0} saved" +
+            (queue.Stopped > 0 ? $"  ·  {queue.Stopped:N0} stopped" : "") +
+            (issues == 1 ? "  ·  1 needs attention" : issues > 1 ? $"  ·  {issues:N0} need attention" : "");
+        ToolTip.SetTip(Summary, Summary.Text);
+        PauseNotice.IsVisible = queue.Queued > 0 && queue.Unsaved >= EditQueue.Parallelism;
         UpdateBatchControls(count);
     }
 
-    private void PromptChanged(object? sender, TextChangedEventArgs e) => UpdateControls();
+    private void ResultsResized(object? sender, SizeChangedEventArgs e)
+    {
+        if (ResultActions == null) return;
+        bool wrap = e.NewSize.Width < 565;
+        Grid.SetRow(ResultActions, wrap ? 1 : 0);
+        Grid.SetColumn(ResultActions, wrap ? 0 : 1);
+        Grid.SetColumnSpan(ResultActions, wrap ? 2 : 1);
+        Summary.MinHeight = wrap ? 24 : 0;
+    }
+
+    private void PromptChanged(object? sender, TextChangedEventArgs e)
+    {
+        retainedOnly = false;
+        UpdateControls();
+    }
+
+    private void ScrollToJob(int index) => Dispatcher.UIThread.Post(() =>
+    {
+        if (index < JobList.ItemCount) JobList.ScrollIntoView(index);
+    }, DispatcherPriority.Loaded);
+
+    private void StopClick(object? sender, RoutedEventArgs e)
+    {
+        if (submitting != null)
+        {
+            submitting.Cancel();
+            Warn("Batch stopped before submission. Your selection is unchanged.");
+        }
+        int stopped = queue.StopPending();
+        if (current?.State == EditState.Stopped) JobChanged(current);
+        if (stopped > 0) Warn($"Stopped {stopped:N0} pending {(stopped == 1 ? "edit" : "edits")}. Already submitted edits will finish.");
+        UpdateControls();
+    }
 
     private void Warn(string message = "")
     {
@@ -199,6 +230,7 @@ public partial class MainWindow : Window
         RefreshBadges();
         if (queue.Busy) timer.Start();
         else timer.Stop();
+        if (job.IsFailed && !InGallery) showJobs = true;
         if (current == job && !InGallery)
         {
             ResultPreview.Source = job.LargePreview;
@@ -338,8 +370,8 @@ public partial class MainWindow : Window
         SourceName.Text = prepared.Name;
         ToolTip.SetTip(SourceName, prepared.Name);
         Dimensions.Text = $"{prepared.Width} × {prepared.Height}";
-        var prior = queue.Latest(id);
-        if (prior != null && (prior.IsBusy || prior.NeedsSave))
+        var prior = queue.Pending(id);
+        if (prior != null)
         {
             current = prior;
             showJobs = true;
@@ -399,21 +431,53 @@ public partial class MainWindow : Window
         if (string.IsNullOrWhiteSpace(settings.Prompt) || settings.Prompt.EnumerateRunes().Count() > 32000) return;
         Warn();
         ClearDetail();
+        Task done;
         try
         {
             showJobs = queue.Busy || queue.HasUnsaved;
-            current = queue.Add(source, sourceId, !InGallery);
+            (current, done) = queue.Submit(source, sourceId, !InGallery, settings, profile.Key);
         }
         catch (Exception) { Warn("Could not prepare the edit. Try choosing the image again."); UpdateControls(); return; }
-        Dispatcher.UIThread.Post(() => ResultScroll.ScrollToEnd(), DispatcherPriority.Loaded);
-        await queue.RunAsync(current, source.Bytes, source.MimeType, settings, profile.Key);
+        UpdateControls();
+        ScrollToJob(queue.Jobs.Count - 1);
+        await done;
     }
 
     internal async Task RetrySaveAsync(EditJob job)
     {
         if (!job.NeedsSave) return;
         Warn();
-        await queue.RetryAsync(job, folder);
+        await queue.RetrySaveAsync(job, folder);
+    }
+
+    private async void RetryFailedClick(object? sender, RoutedEventArgs e) => await RetryFailedAsync();
+
+    internal Task RetryFailedAsync() => RetryEditAsync(null);
+
+    internal async Task RetryEditAsync(EditJob? job)
+    {
+        if (job?.CanRetry == false || queue.RetryCount == 0 || confirming) return;
+        if (profile.Key is not string key)
+        {
+            await ManageKeyAsync();
+            return;
+        }
+        try
+        {
+            Warn();
+            int first = queue.Jobs.Count;
+            Task done = queue.RetryEditsAsync(job, key);
+            UpdateControls();
+            if (queue.Jobs.Count > first) ScrollToJob(first);
+            await done;
+        }
+        catch (EditException error) { Warn(error.Message); }
+        catch (Exception) { Warn("Could not queue the retry. Check Results and API usage before trying again."); }
+    }
+
+    private async void RetryEditClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: EditJob job }) await RetryEditAsync(job);
     }
 
     private async void RetryClick(object? sender, RoutedEventArgs e)
@@ -532,7 +596,7 @@ public partial class MainWindow : Window
         if (queue.Busy || loading || selecting || confirming)
         {
             e.Cancel = true;
-            Warn("Wait for queued and running edits or file operations to finish before closing.");
+            Warn("Wait for active edits and file operations to finish. Use Stop pending to cancel edits that have not been sent.");
             return;
         }
         if (queue.HasUnsaved)

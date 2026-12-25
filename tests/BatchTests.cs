@@ -2,10 +2,13 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Styling;
+using Avalonia.VisualTree;
 
 namespace APImagen;
 
@@ -83,6 +86,11 @@ internal static partial class Program
         Click(window.SplitButton);
         Check(window.PickCount == 3 && window.PromptHint.Text!.Contains("3 paid requests"), "Switch keeps selection");
         Click(window.CombinedButton);
+        ToggleButton LockFor(int index) => window.Tiles.Children.OfType<ToggleButton>().Single(b =>
+            b.IsVisible && AutomationProperties.GetAutomationId(b) == $"LockImage{index}");
+        Check(LockFor(5).IsChecked == false && LockFor(1).IsChecked == false, "Combined picks begin unlocked");
+        Click(LockFor(5));
+        Check(LockFor(5).IsChecked == true && window.PickCount == 3, "Lock is independent of selection");
         await Settle(window);
         await Task.Delay(1000);
         CheckFit();
@@ -97,7 +105,7 @@ internal static partial class Program
         window.Prompt.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.Enter });
         await Until(() => jobs.Count == 5);
         Check(submit.Handled && jobs[4].State == EditState.Queued && mock.Calls == 4 &&
-            window.PickCount == 0 && jobs[4].Identities.SequenceEqual(new[] { originals[5], originals[2], originals[1] }),
+            window.PickCount == 1 && LockFor(5).IsChecked == true && !window.ApplyButton.IsEnabled && jobs[4].Identities.SequenceEqual(new[] { originals[5], originals[2], originals[1] }),
             "One combined job in visible pick order");
         await window.SelectImageAsync(2);
         Check(!window.ApplyButton.IsEnabled && window.BatchProblem.IsVisible, "Combined sources individually protected");
@@ -107,7 +115,6 @@ internal static partial class Program
         window.SetFolder(Path.Combine(root, ParentMarker));
         window.Quality.SelectedIndex = 0;
         local.SetKey("offline-next", false);
-        File.Delete(originals[5]);
         mock.Finish(3, fail: true);
         await Until(() => mock.Requests.ContainsKey(6));
         var combined = mock.Requests[6];
@@ -140,8 +147,8 @@ internal static partial class Program
         await window.SelectImageAsync(0);
         Check(window.PickCount == 16 && window.ApplyButton.IsEnabled, "Sixteen prepared sources allowed");
         Click(window.SplitButton);
-        await window.ApplyAsync();
-        Check(!window.ApplyButton.IsEnabled && window.BatchProblem.Text!.Contains("12"), "Split cannot exceed queue");
+        Check(window.ApplyButton.IsEnabled && window.PromptHint.Text!.Contains("16 paid requests") &&
+            window.Tiles.Children.OfType<ToggleButton>().All(b => !b.IsVisible), "Large Split is available without locks");
         Click(window.ClearSelectionButton);
         await window.SelectImageAsync(1);
         await window.SelectImageAsync(17);
@@ -162,7 +169,178 @@ internal static partial class Program
         await window.SelectImageAsync(2);
         Check(window.ApplyButton.IsEnabled && mock.Calls == 5, "Single image remains available");
         window.Close();
+        await TestLockedGroups(Path.Combine(root, "reuse"), originals, mock.Inputs);
         Console.WriteLine("Passed ordered Combined Batch, independent Split Batch, preflight, duplicate, capacity and responsive layout checks.");
+    }
+
+    private static async Task TestLockedGroups(string root, string[] paths, Dictionary<string, int> inputs)
+    {
+        var output = Path.Combine(root, "Pictures", "JAM APImagen");
+        var other = Directory.CreateDirectory(Path.Combine(root, "other")).FullName;
+        foreach (string source in paths) File.Copy(source, Path.Combine(other, Path.GetFileName(source)));
+        var local = new LocalProfile(Path.Combine(root, "profile"), "offline-lock", output);
+        var mock = new LockHandler(inputs);
+        var window = new MainWindow(local, new ImageClient(mock))
+        {
+            ShowActivated = false, ShowInTaskbar = false, WindowDecorations = WindowDecorations.None,
+            WindowStartupLocation = WindowStartupLocation.Manual, Position = new PixelPoint(0, 0),
+            Width = 1260, Height = 986
+        };
+        var jobs = window.Queue.Jobs;
+        static void Click(Control control) => control.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        IEnumerable<ToggleButton> Locks() => window.Tiles.Children.OfType<ToggleButton>().Where(b => b.IsVisible);
+        ToggleButton LockFor(int i) => Locks().Single(b => AutomationProperties.GetAutomationId(b) == $"LockImage{i}");
+        string Label(int i) => AutomationProperties.GetName(window.Tiles.Children.OfType<Button>()
+            .Where(b => b.Classes.Contains("tile")).ElementAt(i))!;
+        window.Show();
+        window.Prompt.Text = LockHandler.Instruction;
+        await window.ImportAsync(Path.GetDirectoryName(paths[0])!);
+        await Settle(window);
+        await Until(() => window.ReadyTiles == 6);
+        Click(window.CombinedButton);
+        await window.SelectImageAsync(0);
+        Click(LockFor(0));
+        await window.SelectImageAsync(1);
+        Check(window.PickCount == 2 && LockFor(0).IsChecked == true && LockFor(1).IsChecked == false &&
+            Locks().Count() == 2 && mock.Order.IsEmpty, "Only selected sources have locks");
+        var blocked = Path.Combine(root, "blocked");
+        File.WriteAllText(blocked, "fixture");
+        window.SetFolder(blocked);
+        await window.ApplyAsync();
+        Check(window.PickCount == 2 && LockFor(0).IsChecked == true && mock.Order.IsEmpty, "Validation preserves locks");
+        window.SetFolder(output);
+        var validating = window.ApplyAsync();
+        Click(window.StopButton);
+        await validating;
+        Check(jobs.Count == 0 && window.PickCount == 2 && mock.Order.IsEmpty, "Stop during validation retains picks");
+
+        var work = new List<Task>();
+        for (int i = 1; i <= 5; i++)
+        {
+            if (i != 1) await window.SelectImageAsync(i);
+            if (i == 5) Click(LockFor(0));
+            Check(window.ApplyButton.IsEnabled && window.PickCount == 2, "Reuse during previous requests");
+            work.Add(window.ApplyAsync());
+            await Until(() => jobs.Count == i);
+            await window.ApplyAsync();
+            Check(jobs.Count == i && jobs[i - 1].Identities.SequenceEqual(new[] { paths[0], paths[i] }) &&
+                window.PickCount == (i == 5 ? 0 : 1) && !window.ApplyButton.IsEnabled, "No accidental extra locked-only edit");
+            if (i < 5) Check(LockFor(0).IsChecked == true && Label(0).StartsWith("Selected 1 of 1"), "Retain base");
+        }
+        await Until(() => mock.Order.Count == 3);
+        Check(window.Queue.Queued == 2 && window.Queue.Active == 3 && !Locks().Any(), "Unlock clears on submission");
+        mock.Finish(2);
+        await Until(() => jobs[1].CanRetry && mock.Order.Count == 4);
+        Click(window.SplitButton);
+        window.Prompt.Text = "Turn the afternoon into a lavender sunset. Keep the framing of each scene.";
+        window.JobList.ScrollIntoView(0);
+        await Settle(window);
+        await Until(() => window.JobList.GetVisualDescendants().OfType<JobPreview>().Count(p => p.Source != null) >= 4);
+        Check(window.Queue.Queued == 1 && window.Queue.Active == 3 && window.Queue.RetryCount == 1 &&
+            !Locks().Any() && window.PickCount == 0 && window.StopButton.IsVisible, "Queue controls before capture");
+        Capture(window, "queue", output);
+        window.Width = 888;
+        window.Height = 780;
+        await Settle(window);
+        window.JobList.ScrollIntoView(1);
+        await Settle(window);
+        var action = window.JobList.GetVisualDescendants().OfType<Button>().Single(b => b.DataContext == jobs[1] &&
+            Equals(b.Content, "Retry") && b.IsVisible);
+        Check(action.IsEffectivelyVisible && action.Bounds.Width > 40 &&
+            window.StopButton.Bounds.Right <= window.RetryFailedButton.Bounds.Left &&
+            window.RetryFailedButton.Bounds.Right <= window.ClearButton.Bounds.Left &&
+            window.ClearButton.Bounds.Right <= window.ResultActions.Bounds.Width + 1 &&
+            window.Viewport.Extent.Width <= window.Viewport.Viewport.Width + 1,
+            "Retry and result controls fit in the narrow layout");
+        Capture(window, "compact-queue", output);
+        window.Width = 1260;
+        window.Height = 986;
+        await window.ImportAsync(other);
+        await Settle(window);
+        Click(window.CombinedButton);
+        await window.SelectImageAsync(1);
+        await window.SelectImageAsync(3);
+        Click(LockFor(3));
+        await window.SelectImageAsync(4);
+        Click(LockFor(4));
+        Check(window.PickCount == 3 && Locks().Count() == 3, "Independent new lock set");
+        window.Prompt.Text = "New directions";
+        window.Quality.SelectedIndex = 0;
+        window.SetFolder(Path.Combine(root, "alternate"));
+        local.SetKey("offline-new-key", false);
+        var retry = window.RetryEditAsync(jobs[1]);
+        await window.RetryEditAsync(jobs[1]);
+        Check(jobs.Count == 6 && jobs[^1].RetryOf == jobs[1].Number && window.Queue.Queued == 2 &&
+            jobs[^1].Identities.SequenceEqual(new[] { paths[0], paths[2] }) && window.PickCount == 3 &&
+            LockFor(3).IsChecked == true && LockFor(4).IsChecked == true, "Combined retry preserves live picks and appends once");
+        mock.Finish(4);
+        await Until(() => mock.Order.Count == 5);
+        mock.Finish(5);
+        await Until(() => mock.Order.Count == 6);
+        mock.Finish(1);
+        mock.Finish(3);
+        await Task.WhenAll(work.Append(retry));
+        Check(mock.Order.Skip(3).SequenceEqual(new[] { 4, 5, 2 }) && jobs[1].IsFailed &&
+            jobs.Count(j => j.IsSaved) == 5 && jobs[^1].IsSaved &&
+            Path.GetDirectoryName(jobs[^1].File) == output && Directory.GetFiles(output).Length == 5,
+            "One ordered request per group, FIFO retry with original destination");
+        foreach (var job in jobs.Where(j => j.IsSaved))
+            Check(File.ReadAllBytes(job.File!).SequenceEqual(mock.Results[Array.IndexOf(paths, job.Identities[1])]),
+                "Each combined result is associated with its own pair");
+
+        // Keep the second and third picks after one three-source edit.
+        window.SetFolder(output);
+        window.Quality.SelectedIndex = 5;
+        window.Prompt.Text = LockHandler.Instruction;
+        local.SetKey("offline-lock", false);
+        var multiple = window.ApplyAsync();
+        await Until(() => jobs.Count == 7);
+        Check(window.PickCount == 2 && Label(3).StartsWith("Selected 1 of 2") && Label(4).StartsWith("Selected 2 of 2"),
+            "Multiple retained locks are renumbered in relative order");
+        await multiple;
+        Check(jobs[6].IsSaved && mock.Order.Count == 7, "Three originals in one edit");
+        Click(window.SplitButton);
+        Check(!Locks().Any() && window.PickCount == 2, "Split retains picks without locks");
+        Click(window.CombinedButton);
+        Check(Locks().All(b => b.IsChecked == false), "Locks reset on mode change");
+        Click(LockFor(3));
+        await window.ImportAsync(other);
+        Check(window.Mode == BatchMode.Single && window.PickCount == 0 && !Locks().Any(), "No lock after folder import");
+        window.Close();
+        Console.WriteLine("Passed reusable Combined locks, unlock, cancellation, renumbering, independent groups and full combined retry.");
+    }
+
+    private sealed class LockHandler(Dictionary<string, int> inputs) : HttpMessageHandler
+    {
+        public const string Instruction = "Give the second landscape the colors of the first.";
+        public readonly ConcurrentQueue<int> Order = new();
+        public readonly byte[][] Results = Enumerable.Range(0, 6).Select(i => SampleArt.Series(i, true)).ToArray();
+        private readonly TaskCompletionSource[] gates = Enumerable.Range(0, 6)
+            .Select(_ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).ToArray();
+        private int second;
+        public void Finish(int i) => gates[i].SetResult();
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            using var json = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+            var body = json.RootElement;
+            int[] images = body.GetProperty("images").EnumerateArray().Select(item =>
+                inputs[item.GetProperty("image_url").GetString()!.Split(',')[1]]).ToArray();
+            int i = images[1];
+            bool retry = i == 2 && Interlocked.Increment(ref second) > 1;
+            bool trio = images.SequenceEqual(new[] { 1, 3, 4 });
+            Check((trio || images.Length == 2 && images[0] == 0) &&
+                body.GetProperty("prompt").GetString() == Instruction && body.GetProperty("quality").GetString() == "max" &&
+                request.Headers.Authorization?.Parameter == (retry ? "offline-new-key" : "offline-lock") &&
+                !body.GetProperty("store").GetBoolean() && body.GetProperty("n").GetInt32() == 1,
+                "One genuine edit of all intended sources");
+            Order.Enqueue(i);
+            if (!retry) await gates[i].Task.WaitAsync(token);
+            if (!retry && i == 2) return new(HttpStatusCode.BadRequest);
+            return new(HttpStatusCode.OK)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(new { data = new[] { new { b64_json = Results[i] } } }))
+            };
+        }
     }
 
     private sealed class BatchHandler : HttpMessageHandler

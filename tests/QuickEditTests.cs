@@ -85,8 +85,7 @@ internal static partial class Program
             window.Prompt.Text == instruction && window.SourceName.Text == names[5], "Safe gallery example");
         Capture(window, "quick-single", demo);
 
-        // The fifth job must keep the previous source bytes, prompt, key, settings and folder.
-        File.Delete(Path.Combine(input, names[4]));
+        // The fifth job must keep its selected source, prompt, key, settings and folder.
         window.SetFolder(alternate);
         window.Prompt.Text = "Paint this scene in blue.";
         window.Model.SelectedIndex = window.Quality.SelectedIndex = window.Moderation.SelectedIndex = 0;
@@ -133,6 +132,8 @@ internal static partial class Program
         await Settle(window);
         Check(window.IsVisible && window.Queue.HasUnsaved && window.ImportButton.IsEnabled &&
             window.BrowseButton.IsEnabled, "Declining close protects unsaved work and restores controls");
+        Check(jobs[5].NeedsSave && !jobs[5].CanRetry && window.Queue.RetryCount == 1,
+            "Save recovery does not count as a generation failure");
         await window.RetrySaveAsync(jobs[5]);
         Check(jobs[5].NeedsSave && handler.Calls == 6, "Retry while blocked never pays twice");
         var recovery = Path.Combine(root, "recovered");
@@ -186,29 +187,18 @@ internal static partial class Program
         using var badPreviewClient = new ImageClient(new MockEdit(answers[0][..33]));
         using var testQueue = new EditQueue(badPreviewClient);
         using var sampleImage = ImageFiles.Load(replaced);
-        var brokenPreview = testQueue.Add(sampleImage, "preview-check", false);
-        await testQueue.RunAsync(brokenPreview, sampleImage.Bytes, sampleImage.MimeType,
+        var (brokenPreview, done) = testQueue.Submit(sampleImage, "preview-check", false,
             new Preferences(instruction, EditOptions.Default, demo), "offline-test");
-        Check(brokenPreview.IsSaved && brokenPreview.PreviewUnavailable && File.Exists(brokenPreview.File),
-            "A failed result preview cannot pass the source thumbnail off as the edit");
-        for (int i = 0; i < EditQueue.Capacity - 1; i++)
-            testQueue.Add(sampleImage, $"capacity-check-{i}", false);
-        var pair = new[] { ("left", sampleImage), ("right", sampleImage) };
-        bool refused = false;
-        try { testQueue.AdmitBatch(pair, false); }
-        catch (InvalidOperationException) { refused = true; }
-        Check(refused && testQueue.Available == 1, "No partial admission with one free slot");
-        testQueue.Jobs[1].InputBytes = EditQueue.InputBudget;
-        refused = false;
-        try { testQueue.AdmitBatch(pair, true); }
-        catch (InvalidOperationException) { refused = true; }
-        Check(refused && testQueue.Available == 1, "Prepared bytes limited across the queue");
-        testQueue.Jobs[1].InputBytes = sampleImage.Bytes.LongLength;
-        var last = testQueue.AdmitBatch(pair, true);
-        Check(last.Count == 1 && last[0].Images.Length == 2, "Combined batch fits one free slot");
-        testQueue.ClearFinished();
-        Check(testQueue.Full && !testQueue.CanSubmit("one-more") && testQueue.Jobs.Count == EditQueue.Capacity &&
-            testQueue.Jobs.All(j => j.State == EditState.Queued), "Queue capacity and clear protection");
+        await done;
+        Check(brokenPreview.IsFailed && brokenPreview.CanRetry && brokenPreview.File == null &&
+            brokenPreview.UnsavedPng == null, "Truncated responses offer a new edit, never a save of invalid data");
+        using var corrupt = new ImageClient(new MockEdit([.. answers[0][..33], .. answers[0][^12..]]));
+        using var corruptQueue = new EditQueue(corrupt);
+        var (bad, finished) = corruptQueue.Submit(sampleImage, "corrupt", false,
+            new Preferences(instruction, EditOptions.Default, demo), "offline-test");
+        await finished;
+        Check(bad.CanRetry && bad.File == null && !corruptQueue.HasUnsaved && !corruptQueue.Busy,
+            "A PNG without pixel data fails independently and can be retried");
         Console.WriteLine("Passed Quick Edit gallery, scrolling, three overlapping requests, queue snapshots, independent saves, failures and close protection.");
     }
 

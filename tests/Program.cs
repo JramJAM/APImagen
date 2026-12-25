@@ -73,6 +73,7 @@ internal static partial class Program
             Console.WriteLine("Passed offline editor workflow and layout tests.");
             await TestQuickEdit(Path.Combine(sandbox.FullName, "quick"));
             await TestBatches(Path.Combine(sandbox.FullName, "batches"));
+            await TestLongQueue(Path.Combine(sandbox.FullName, "queue"));
             await TestThemes(Path.Combine(sandbox.FullName, "themes"));
         }
         finally { sandbox.Delete(recursive: true); }
