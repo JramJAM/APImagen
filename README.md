@@ -8,6 +8,8 @@ JAM APImagen lets you apply one prompt to a series of photos or illustrations on
 
 ## Getting Started
 
+If you haven't installed JAM APImagen yet, follow the [installation steps](#installation) below.
+
 1. Open JAM APImagen and select **Add API key**. You can create or manage a key on the [OpenAI API keys page](https://platform.openai.com/api-keys). Keep it private.
 2. Paste the key into the masked field and select **Use key**. This step does not submit an image or check your balance.
 3. Look at **Save to**. The default is **JAM APImagen** in your Pictures folder. Select **Change…** to choose another folder. Hover over the displayed folder to see its full path.
@@ -154,11 +156,11 @@ The examples above are demo themes. Your library starts empty. Both versions kee
 
 ## Installation
 
-1. Use the complete **JAM APImagen** folder built for your operating system. Keep the lowercase **app** folder beside the launcher. The portable builds include the .NET runtime.
-2. On Windows, double-click **JAM APImagen.exe**.
-3. On Linux, open **JAM APImagen** in the top folder. If prompted, allow it to run as a program. From a terminal in that folder, run `./"JAM APImagen"`.
+1. Open the [latest JAM APImagen release](https://github.com/JramJAM/APImagen/releases/latest). Under **Assets**, choose the **JAM APImagen Windows ZIP** for Windows or the **JAM APImagen Linux tar.gz** for Linux. The **Source code** downloads are for developers.
+2. Extract the entire archive into a new folder. Keep the lowercase **app** folder beside the launcher. Both downloads include the .NET runtime and an offline copy of this manual in **app/README.md**.
+3. On Windows, double-click **JAM APImagen.exe**. On Linux, open **JAM APImagen** in the top folder. If prompted, allow it to run as a program. From a terminal in that folder, run `./"JAM APImagen"`.
 
-This repository currently provides source code. A GitHub source ZIP needs to be built before use. The [build guide](docs/DEVELOPMENT.md) explains how to create the portable folder.
+To update, finish any queued edits, save any results still in memory and close the old copy. Extract the new version into a separate folder and open it. Your saved preferences are stored separately. Keep any images you saved in the old folder.
 
 ## Troubleshooting
 
