@@ -1,0 +1,16 @@
+<Window x:Class="APImagen.LicenseWindow"
+        xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="JAM APImagen license" Width="646" Height="520" MinWidth="380" MinHeight="300"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+  <Grid RowDefinitions="Auto,*,Auto" Margin="22">
+    <TextBlock FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,14"
+               Text="MIT License with Commons Clause v1.0" />
+    <TextBox Grid.Row="1" x:Name="Terms" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True"
+             ScrollViewer.VerticalScrollBarVisibility="Auto" AutomationProperties.Name="License text" Padding="12" />
+    <DockPanel Grid.Row="2" Margin="0,14,0,0">
+      <Button DockPanel.Dock="Right" Classes="accent" IsCancel="True" Click="CloseClick" Content="Close" />
+      <TextBlock Classes="secondary" TextWrapping="Wrap" TextTrimming="None" Margin="0,0,12,0"
+                 Text="JAM APImagen is source-available. Third-party components retain their own licenses. See the notices in the app folder." />
+    </DockPanel>
+  </Grid>
+</Window>

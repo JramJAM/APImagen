@@ -1,0 +1,102 @@
+using System.IO;
+using System.Text;
+using SkiaSharp;
+
+namespace APImagen;
+
+internal static class ImageFilesTests
+{
+    public static void Run()
+    {
+        var sandbox = Directory.CreateTempSubdirectory("APImagen-");
+        try
+        {
+            string folder = Path.Combine(sandbox.FullName, "results");
+            ImageFiles.CheckDirectory(folder);
+            Check(!Directory.EnumerateFileSystemEntries(folder).Any(), "Write probe left a file");
+
+            using var bitmap = new SKBitmap(3, 2);
+            bitmap.Erase(SKColors.Transparent);
+            bitmap.SetPixel(0, 0, SKColors.Red);
+            bitmap.SetPixel(1, 1, new SKColor(255, 255, 0, 127));
+            using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+            string source = Path.Combine(sandbox.FullName, "sample.png");
+            File.WriteAllBytes(source, png.ToArray());
+            using var loaded = ImageFiles.Load(source);
+            Check(loaded.Name == "sample.png" && loaded.Width == 3 && loaded.Height == 2, "PNG load");
+            using var preview = ImageFiles.PreviewResult(loaded.Bytes);
+            using var pasted = ImageFiles.FromClipboard(preview);
+            Check(pasted.MimeType == "image/png" && preview.PixelSize.Width == 3, "Clipboard conversion");
+            using var pixels = SKBitmap.Decode(pasted.Bytes);
+            Check(pixels.GetPixel(0, 0) == SKColors.Red && pixels.GetPixel(0, 1).Alpha == 0
+                && pixels.GetPixel(1, 1).Alpha == 127, "Color and transparency");
+
+            string photo = Path.Combine(sandbox.FullName, "photo.jpg");
+            using var jpeg = bitmap.Encode(SKEncodedImageFormat.Jpeg, 96);
+            // APP1 EXIF, little-endian TIFF, camera make at offset 38 and orientation 6 (90° clockwise).
+            byte[] exif = [
+                0xff, 0xe1, 0, 60, .. "Exif\0\0II"u8, 42, 0, 8, 0, 0, 0, 2, 0,
+                15, 1, 2, 0, 14, 0, 0, 0, 38, 0, 0, 0,
+                18, 1, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0,
+                0, 0, 0, 0, .. "FixtureCamera\0"u8
+            ];
+            File.WriteAllBytes(photo, new byte[] { 0xff, 0xd8 }.Concat(exif).Concat(jpeg.ToArray().Skip(2)).ToArray());
+            Check(ContainsCamera(File.ReadAllBytes(photo)), "EXIF fixture");
+            using var rotated = ImageFiles.Load(photo);
+            Check(rotated.Width == 2 && rotated.Height == 3 && rotated.MimeType == "image/jpeg", "EXIF orientation");
+            Check(!ContainsCamera(rotated.Bytes), "Camera metadata leaked");
+
+            string artwork = Path.Combine(sandbox.FullName, "art.webp");
+            using var wideArt = new SKBitmap(3200, 8);
+            wideArt.Erase(SKColors.Blue);
+            using var encoded = wideArt.Encode(SKEncodedImageFormat.Webp, 100);
+            File.WriteAllBytes(artwork, encoded.ToArray());
+            using var webp = ImageFiles.Load(artwork);
+            Check(webp.Width == 3200 && webp.Preview.PixelSize.Width == 1600 && webp.MimeType == "image/png",
+                "WebP resized the upload or failed to scale the preview");
+
+            File.WriteAllBytes(source, pasted.Bytes);
+            string first = ImageFiles.Save(folder, source, pasted.Bytes);
+            if (!OperatingSystem.IsWindows())
+                Check(File.GetUnixFileMode(first) == (UnixFileMode.UserRead | UnixFileMode.UserWrite), "Private output permissions");
+            byte[] other = webp.Bytes;
+            string second = ImageFiles.Save(folder, source, other);
+            Check(first != second && Path.GetFileName(first).StartsWith("sample-edit-"), "Distinct names");
+            Check(File.ReadAllBytes(first).SequenceEqual(pasted.Bytes) &&
+                File.ReadAllBytes(second).SequenceEqual(other), "Independent saves");
+            string safe = ImageFiles.Save(folder, "../bad:*?.png", pasted.Bytes);
+            Check(Path.GetDirectoryName(safe) == folder && Directory.GetFiles(folder).Length == 3, "Safe filenames");
+            Reject(() => ImageFiles.CheckDirectory(source));
+            Reject(() => ImageFiles.Save(source, "blocked", pasted.Bytes));
+            Check(File.ReadAllBytes(source).SequenceEqual(pasted.Bytes), "Source changed");
+            Reject(() => ImageFiles.PreviewResult([1, 2, 3]));
+            Reject(() => ImageFiles.Load(Path.Combine(folder, "private-name.png")));
+            File.WriteAllBytes(source, new byte[25]);
+            Reject(() => ImageFiles.Load(source));
+            using var wide = new SKBitmap(16385, 1);
+            wide.Erase(SKColors.Green);
+            using var widePng = wide.Encode(SKEncodedImageFormat.Png, 100);
+            File.WriteAllBytes(source, widePng.ToArray());
+            Reject(() => ImageFiles.Load(source));
+        }
+        finally { sandbox.Delete(recursive: true); }
+    }
+
+    private static bool ContainsCamera(byte[] bytes) => Encoding.Latin1.GetString(bytes).Contains("FixtureCamera");
+
+    private static void Reject(Action action)
+    {
+        try { action(); }
+        catch (ImageFileException ex)
+        {
+            Check(!ex.Message.Contains("private-name") && ex.InnerException == null, "Unsafe error details");
+            return;
+        }
+        throw new Exception("Expected a safe image file error");
+    }
+
+    private static void Check(bool condition, string message)
+    {
+        if (!condition) throw new Exception(message);
+    }
+}

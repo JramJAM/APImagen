@@ -1,0 +1,9 @@
+<Project>
+  <PropertyGroup>
+    <!-- WSL and Windows may build from the same working tree. Keep their restore state separate. -->
+    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)build/$(OS)/obj/$(MSBuildProjectName)/</BaseIntermediateOutputPath>
+    <BaseOutputPath>$(MSBuildThisFileDirectory)build/$(OS)/bin/$(MSBuildProjectName)/</BaseOutputPath>
+    <DefaultItemExcludes>$(DefaultItemExcludes);bin/**;obj/**</DefaultItemExcludes>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+</Project>

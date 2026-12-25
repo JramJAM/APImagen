@@ -1,0 +1,25 @@
+<Window x:Class="APImagen.KeyWindow"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="OpenAI API key" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+    SizeToContent="Height" CanResize="False" Width="482" FontSize="14">
+  <StackPanel Margin="24">
+    <TextBlock Text="Connect to OpenAI" FontSize="22" FontWeight="SemiBold" />
+    <TextBlock Margin="0,10,0,12" TextWrapping="Wrap">
+      Applying a prompt sends that prompt and one image to OpenAI. Each edit can incur API charges, billed separately from ChatGPT.
+    </TextBlock>
+    <Button Margin="0,0,0,20" Click="OpenKeys" Content="Manage API keys on OpenAI" />
+    <TextBlock x:Name="KeyStatus" TextWrapping="Wrap" Margin="0,0,0,8" />
+    <TextBox PasswordChar="●" RevealPassword="False" x:Name="Secret" AutomationProperties.Name="OpenAI API key" MaxLength="2048" />
+    <CheckBox x:Name="Remember" Margin="0,10,0,4" IsChecked="True" Content="Remember for my Windows account" />
+    <TextBlock TextWrapping="Wrap" Classes="secondary" x:Name="StorageNote" TextTrimming="None"
+               Text="Windows protects the saved key. Leave this unchecked to use the new key for this session and remove any previously saved key." />
+    <TextBlock x:Name="Warning" TextWrapping="Wrap" Margin="0,10,0,0" IsVisible="False"
+               Foreground="{DynamicResource Warning}" />
+    <DockPanel Margin="0,22,0,0" LastChildFill="False">
+      <Button x:Name="Forget" Click="ForgetClick" Content="Remove key" DockPanel.Dock="Left" />
+      <Button Click="AcceptClick" Content="Use key" MinWidth="96" DockPanel.Dock="Right" IsDefault="True" Classes="accent" />
+      <Button Content="Cancel" DockPanel.Dock="Right" Margin="0,0,8,0" IsCancel="True" Click="CancelClick" />
+    </DockPanel>
+  </StackPanel>
+</Window>
