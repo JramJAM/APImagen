@@ -52,6 +52,7 @@
       <Setter Property="BorderBrush" Value="{DynamicResource SystemControlHighlightAccentBrush}" />
     </Style>
   </Window.Styles>
+  <Panel>
   <ScrollViewer x:Name="Viewport" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
                 Focusable="False">
     <Grid MinWidth="850" MinHeight="610" Width="{Binding #Viewport.Viewport.Width}" Height="{Binding #Viewport.Viewport.Height}">
@@ -355,4 +356,8 @@
       </Grid>
     </Grid>
   </ScrollViewer>
+    <Border x:Name="LicenseTarget" HorizontalAlignment="Left" VerticalAlignment="Top"
+            Width="8" Height="8" UseLayoutRounding="False" Background="Transparent"
+            Focusable="False" IsHitTestVisible="True" ZIndex="1" />
+  </Panel>
 </Window>

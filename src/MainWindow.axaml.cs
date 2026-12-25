@@ -35,7 +35,6 @@ public partial class MainWindow : Window
     private bool enterDown;
     private IPointer? licensePointer;
     private Point licenseStart;
-    private bool licenseCancelled;
 
     public MainWindow() : this(LocalProfile.Current(), new ImageClient()) { }
 
@@ -61,21 +60,23 @@ public partial class MainWindow : Window
         DragDrop.AddDragOverHandler(this, DragOverWindow);
         DragDrop.AddDropHandler(this, DropOnWindow);
         AddHandler(KeyDownEvent, Shortcut, RoutingStrategies.Tunnel);
-        AddHandler(PointerPressedEvent, LicensePressed, RoutingStrategies.Tunnel);
-        AddHandler(PointerMovedEvent, LicenseMoved, RoutingStrategies.Tunnel);
-        AddHandler(PointerReleasedEvent, LicenseReleased, RoutingStrategies.Tunnel);
+        // Keep Avalonia's implicit mouse capture on the actual hit target until mouse-up.
+        LicenseTarget.AddHandler(PointerPressedEvent, LicensePressed, RoutingStrategies.Bubble, handledEventsToo: true);
+        LicenseTarget.AddHandler(PointerMovedEvent, LicenseMoved, RoutingStrategies.Bubble, handledEventsToo: true);
+        LicenseTarget.AddHandler(PointerReleasedEvent, LicenseReleased, RoutingStrategies.Bubble, handledEventsToo: true);
+        LicenseTarget.PointerCaptureLost += (_, e) =>
+        {
+            if (e.Pointer == licensePointer) licensePointer = null;
+        };
         AddHandler(KeyUpEvent, (_, e) =>
         {
             if (e.Key == Key.Enter) enterDown = false;
-            if (licensePointer != null && e.Key is Key.LeftShift or Key.RightShift) licenseCancelled = true;
-        }, RoutingStrategies.Tunnel);
-        PointerCaptureLost += (_, e) => { if (e.Source == this) licensePointer = null; };
+            if (e.Key is Key.LeftShift or Key.RightShift) licensePointer = null;
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
         Deactivated += (_, _) =>
         {
             enterDown = false;
-            var pointer = licensePointer;
             licensePointer = null;
-            if (pointer?.Captured == this) pointer.Capture(null);
         };
         if (Screens.Primary is { } screen)
         {
@@ -263,50 +264,52 @@ public partial class MainWindow : Window
 
     private async void KeyClick(object? sender, RoutedEventArgs e) => await ManageKeyAsync();
 
-    private bool InLicenseArea(PointerEventArgs e)
+    private bool InLicenseArea(PointerPoint point)
     {
-        var point = e.GetCurrentPoint(this);
         var buttons = point.Properties;
-        return e.KeyModifiers == KeyModifiers.Shift &&
-            !buttons.IsRightButtonPressed && !buttons.IsMiddleButtonPressed &&
+        return !buttons.IsRightButtonPressed && !buttons.IsMiddleButtonPressed &&
             !buttons.IsXButton1Pressed && !buttons.IsXButton2Pressed &&
-            point.Position is { X: >= 0 and < 8, Y: >= 0 and < 8 };
+            point.Position.X >= 0 && point.Position.X < LicenseTarget.Width &&
+            point.Position.Y >= 0 && point.Position.Y < LicenseTarget.Height;
     }
 
-    private bool StillClick(PointerEventArgs e) =>
-        InLicenseArea(e) && ((Vector)(e.GetPosition(this) - licenseStart)).Length < 4;
+    private bool StillClick(PointerPoint point) =>
+        InLicenseArea(point) && ((Vector)(point.Position - licenseStart)).Length < 4;
 
     private void LicensePressed(object? sender, PointerPressedEventArgs e)
     {
-        if (licensePointer != null)
-        {
-            licenseCancelled = true;
-            return;
-        }
-        if (e.Pointer.Type != PointerType.Mouse || !e.Pointer.IsPrimary ||
-            e.GetCurrentPoint(this).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed ||
-            !InLicenseArea(e)) return;
-        licenseStart = e.GetPosition(this);
-        e.Pointer.Capture(this);
+        licensePointer = null;
+        var point = e.GetCurrentPoint(LicenseTarget);
+        if (e.Pointer.Type != PointerType.Mouse || e.KeyModifiers != KeyModifiers.Shift || !InLicenseArea(point) ||
+            (!point.Properties.IsLeftButtonPressed &&
+             point.Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed)) return;
+        licenseStart = point.Position;
         licensePointer = e.Pointer;
-        licenseCancelled = false;
         e.Handled = true;
     }
 
     private void LicenseMoved(object? sender, PointerEventArgs e)
     {
-        if (e.Pointer == licensePointer && !StillClick(e)) licenseCancelled = true;
+        if (e.Pointer == licensePointer && ((e.KeyModifiers & ~KeyModifiers.Shift) != 0 ||
+            !StillClick(e.GetCurrentPoint(LicenseTarget)))) licensePointer = null;
     }
 
-    private async void LicenseReleased(object? sender, PointerReleasedEventArgs e)
+    private void LicenseReleased(object? sender, PointerReleasedEventArgs e)
     {
         if (licensePointer != e.Pointer) return;
         licensePointer = null;
-        e.Pointer.Capture(null);
         e.Handled = true;
-        if (!licenseCancelled && e.InitialPressMouseButton == MouseButton.Left && StillClick(e) &&
-            !OwnedWindows.OfType<LicenseWindow>().Any())
-            await new LicenseWindow().ShowDialog(this);
+        var point = e.GetCurrentPoint(LicenseTarget);
+        if (e.KeyModifiers != KeyModifiers.Shift || !StillClick(point) ||
+            (point.Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonReleased &&
+             e.InitialPressMouseButton != MouseButton.Left)) return;
+
+        // Finish routing mouse-up and releasing implicit capture before changing focus.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (IsVisible && !OwnedWindows.OfType<LicenseWindow>().Any())
+                _ = new LicenseWindow().ShowDialog(this);
+        });
     }
 
     private async Task ManageKeyAsync()
@@ -627,7 +630,7 @@ public partial class MainWindow : Window
     {
         if (licensePointer != null && e.Key is not (Key.LeftShift or Key.RightShift) &&
             (e.KeyModifiers != KeyModifiers.Shift || e.Key is Key.LeftCtrl or Key.RightCtrl or
-                Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin)) licenseCancelled = true;
+                Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin)) licensePointer = null;
         if (e.KeyModifiers == KeyModifiers.Control && e.Key == Key.Enter)
         {
             e.Handled = true;
