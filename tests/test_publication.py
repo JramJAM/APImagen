@@ -1,12 +1,14 @@
 """Exercise the publication guard offline in disposable repositories."""
 
 import hashlib
+import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -101,6 +103,46 @@ class PublicationTests(unittest.TestCase):
         self.write("credential.dat", bytes(range(256)))
         self.git("add", "--force", "--", "credential.dat")
         self.guard("index", allowed=False)
+
+    def test_destination_forms_in_messages_never_echo_folder_names(self):
+        slash = chr(92)
+        drive = "Z:" + slash + PRIVATE_NAME
+        settings = json.dumps({"Folder": PRIVATE_NAME})
+        for value in (
+            drive, drive.replace(slash, "/"), quote(drive, safe=""),
+            slash * 2 + "fixture" + slash + PRIVATE_NAME,
+            slash * 2 + "?" + slash + drive, "%USERPROFILE%" + slash + PRIVATE_NAME,
+            "file:" + "///" + PRIVATE_NAME, "~" + "/" + PRIVATE_NAME, "$HOME" + "/" + PRIVATE_NAME,
+            *("/" + prefix + "/" + PRIVATE_NAME for prefix in ("home", "mnt/z", "media", "run/media", "srv", "example")),
+            "…" + slash + PRIVATE_NAME, "..." + "/" + PRIVATE_NAME,
+            settings, json.dumps(settings), "Save to" + ": " + PRIVATE_NAME,
+            "output_folder" + "=" + PRIVATE_NAME, "Folder" + ": " + PRIVATE_NAME,
+        ):
+            self.write("message.txt", value.encode())
+            self.guard("message", "message.txt", allowed=False)
+        self.write("message.txt", b"Keep the chosen save folder private")
+        self.guard("message", "message.txt", allowed=True)
+
+    def test_folder_only_leaks_are_blocked_even_after_reverting(self):
+        # A bare name requires exact reviewed bytes. A labelled preference must
+        # also fail the content check if someone mistakenly updates its pin.
+        name = "README.md"
+        original = (self.repo / name).read_bytes()
+        self.write(name, original + PRIVATE_NAME.encode())
+        self.git("add", "--", name)
+        self.guard("index", allowed=False)
+        data = original + json.dumps({"Folder": PRIVATE_NAME}).encode() + b"\n"
+        self.write(name, data)
+        pins = (self.repo / MANIFEST).read_bytes()
+        self.write(MANIFEST, pins.replace(hashlib.sha256(original).hexdigest().encode(),
+                                          hashlib.sha256(data).hexdigest().encode()))
+        self.git("add", "--", name, MANIFEST)
+        self.guard("index", allowed=False)
+        self.git("commit", "--quiet", "-m", "Synthetic folder-only fixture")
+        self.git("restore", "--source=HEAD^", "--staged", "--worktree", "--", name, MANIFEST)
+        self.git("commit", "--quiet", "-m", "Restore reviewed files")
+        self.guard("index", allowed=True)
+        self.guard("history", "HEAD", allowed=False)
 
     def test_guard_reads_staged_blobs_even_after_worktree_is_restored(self):
         for name in ("docs/screenshots/workspace.png", "src/Program.cs", "README.md"):

@@ -21,6 +21,7 @@ The app starts with **Sunburst 2.6**, **Max** quality, **High** complexity and *
 
 - On Windows, leave **Remember for my Windows account** checked to protect and save the key under your account. Uncheck it to use a session key and remove a previously saved key. Windows also protects your last prompt and settings when you close the app.
 - On Linux, the app keeps your key and prompt in memory for the session. It saves only your four settings and output folder in your user configuration directory.
+- Your save folder is a local setting. The app never adds its path or your filename to an OpenAI request. The folder label and its tooltip can reveal private names, so hide them before sharing your screen or a screenshot. The examples in this manual use a temporary demo folder.
 - Both versions can use an existing `OPENAI_API_KEY` environment variable. An entered key takes priority. Select **API key** to replace or remove it. Removing an override restores the environment key if one is available.
 
 ## How to Use

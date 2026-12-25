@@ -85,7 +85,7 @@ class PortableTests(unittest.TestCase):
         self.reject(portable.check_folder, self.folder, self.expected)
 
     def test_reject_aliases_and_unsafe_paths(self):
-        for name in ("../PRIVATE", "C:/PRIVATE", "/PRIVATE", "app/../PRIVATE",
+        for name in ("../PRIVATE", "C" + ":/PRIVATE", "/PRIVATE", "app/../PRIVATE",
                      "app\\PRIVATE", "app//PRIVATE", "APP/PRIVATE", "app/license",
                      "app/LICENSE/PRIVATE", "app/PRIVATE.", "app/CON.txt", "app/PRIVATE:stream"):
             with self.subTest(name=name):

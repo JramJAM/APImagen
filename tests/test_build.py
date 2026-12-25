@@ -71,6 +71,19 @@ class BuildPrivacyTests(unittest.TestCase):
             self.assertEqual(build.verify(platform, self.source, paths, "reviewed"), expected)
             with self.assertRaises(ValueError):
                 build.verify(platform, self.source, paths, "other-commit")
+            # Even an empty subfolder can reveal the chosen destination.
+            empty = output / "app" / "synthetic-private-destination"
+            empty.mkdir()
+            with self.assertRaises(ValueError) as error:
+                build.check_existing(paths)
+            self.assertNotIn(empty.name, str(error.exception))
+            self.assertTrue(empty.is_dir())
+            empty.rmdir()
+            manual = output / "app/README.md"
+            manual.write_bytes(self.source["README.md"] + empty.name.encode())
+            with self.assertRaises(ValueError):
+                build.verify(platform, self.source, paths, "reviewed")
+            manual.write_bytes(self.source["README.md"])
             for name in ("app/credential.dat", "app/preferences.dat", "app/docs/screenshots/extra.png",
                          "app/input.jpeg", "app/private-edit.png", "prompt.txt"):
                 extra = output / name

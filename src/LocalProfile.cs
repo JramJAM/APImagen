@@ -6,6 +6,9 @@ namespace APImagen;
 
 internal sealed record Preferences(string Prompt, EditOptions Options, string Folder)
 {
+    // Record formatting must not disclose the prompt or even part of the destination.
+    public override string ToString() => "Preferences (private)";
+
     public static Preferences Default
     {
         get
@@ -34,9 +37,15 @@ internal sealed record Preferences(string Prompt, EditOptions Options, string Fo
 }
 
 // Keep the optional key independent so saving preferences can never persist a session key.
-internal sealed class LocalProfile(string directory, string? environmentKey)
+internal sealed class LocalProfile(string directory, string? environmentKey, string? defaultFolder = null)
 {
-    private sealed record LinuxPreferences(EditOptions Options, string Folder);
+    private sealed record LinuxPreferences(EditOptions Options, string Folder)
+    {
+        public override string ToString() => "LinuxPreferences (private)";
+    }
+
+    // Captures and offline tests supply their own folder before opening the editor.
+    public Preferences Defaults => defaultFolder == null ? Preferences.Default : new("", EditOptions.Default, defaultFolder);
     public static bool CanRemember => OperatingSystem.IsWindows();
 
     public static LocalProfile Current()
@@ -60,7 +69,7 @@ internal sealed class LocalProfile(string directory, string? environmentKey)
     public Preferences ReadPreferences()
     {
         RecoveredSettings = false;
-        if (!File.Exists(SettingsPath)) return Preferences.Default;
+        if (!File.Exists(SettingsPath)) return Defaults;
         Preferences settings;
         if (OperatingSystem.IsWindows()) settings = Read<Preferences>(SettingsPath);
         else
@@ -69,7 +78,7 @@ internal sealed class LocalProfile(string directory, string? environmentKey)
             settings = new("", saved.Options, saved.Folder);
         }
         var restored = new Preferences(settings.Prompt ?? "", EditOptions.Restore(settings.Options),
-            Preferences.IsValidFolder(settings.Folder) ? settings.Folder : Preferences.Default.Folder);
+            Preferences.IsValidFolder(settings.Folder) ? settings.Folder : Defaults.Folder);
         RecoveredSettings = restored != settings;
         return restored;
     }

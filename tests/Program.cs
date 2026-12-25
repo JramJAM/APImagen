@@ -17,6 +17,8 @@ internal static class Program
 {
     private static string? captureFolder;
     private static bool isolatedClipboard;
+    private const string ParentMarker = "fixture-parent-7c12";
+    private const string LeafMarker = "fixture-leaf-5f80";
 
     [STAThread]
     public static int Main(string[] args)
@@ -42,7 +44,12 @@ internal static class Program
         Dispatcher.UIThread.Post(async () =>
         {
             try { await RunAsync(); status = 0; }
-            catch (Exception failure) { Console.Error.WriteLine(failure); }
+            catch (Exception failure)
+            {
+                // Even an unexpected I/O exception can contain a full local path.
+                var frame = new System.Diagnostics.StackTrace(failure, true).GetFrame(0);
+                Console.Error.WriteLine($"Offline check failed in {frame?.GetMethod()?.Name} at line {frame?.GetFileLineNumber()} ({failure.GetType().Name}).");
+            }
             finally { stop.Cancel(); }
         });
         Dispatcher.UIThread.MainLoop(stop.Token);
@@ -71,15 +78,19 @@ internal static class Program
         if (!passed) throw new Exception("Check failed: " + test);
     }
 
+    private static bool HasNoDestination(string? text) =>
+        text == null || (!text.Contains(ParentMarker, StringComparison.OrdinalIgnoreCase) &&
+                         !text.Contains(LeafMarker, StringComparison.OrdinalIgnoreCase));
+
     private static void TestProfile(string directory)
     {
-        var profile = new LocalProfile(directory, "offline-env-value");
+        var profile = new LocalProfile(directory, "offline-env-value", directory);
         profile.LoadKey();
         Check(profile.Key == "offline-env-value", "Environment fallback");
         profile.SetKey("offline-user-value", true);
         var settings = new Preferences("unique-test-prompt", EditOptions.Default, directory);
         profile.SavePreferences(settings);
-        var second = new LocalProfile(directory, null);
+        var second = new LocalProfile(directory, null, directory);
         second.LoadKey();
         if (OperatingSystem.IsWindows())
             Check(second.Key == "offline-user-value" && second.ReadPreferences() == settings, "Protected round trip");
@@ -100,6 +111,14 @@ internal static class Program
         Check(!profile.HasSavedKey && second.Key == null && profile.IsSessionKey, "Session key is temporary");
         profile.SetKey(null, false);
         Check(profile.Key == "offline-env-value", "Remove override");
+
+        // A saved destination is private even if there is no prompt, image or folder on disk.
+        string location = Path.Combine(directory, ParentMarker, LeafMarker + " café");
+        var folderOnly = new Preferences("", EditOptions.Default, location);
+        profile.SavePreferences(folderOnly);
+        Check(!Directory.Exists(location) && second.ReadPreferences() == folderOnly, "Folder-only persistence");
+        Check(HasNoDestination(folderOnly.ToString()) && !settings.ToString().Contains(settings.Prompt),
+            "Profile diagnostics are private");
 
         var previous = new EditOptions("gpt-image-2.6-flare", "auto", "medium", "auto");
         foreach (var (partial, expected) in new (EditOptions?, EditOptions)[]
@@ -124,8 +143,8 @@ internal static class Program
     {
         Application.Current!.RequestedThemeVariant = ThemeVariant.Dark;
         string folder = Path.Combine(root, "Pictures", "JAM APImagen");
-        var profile = new LocalProfile(Path.Combine(root, "editor"), null);
-        // Start with no key or saved settings. Redirect only the output into the sandbox.
+        var profile = new LocalProfile(Path.Combine(root, "editor"), null, folder);
+        // Start with no key or saved settings and never resolve the desktop's Pictures folder.
         var showcase = new EditOptions("gpt-image-2.6-sunburst", "max", "high", "low");
         Check(profile.ReadPreferences().Options == showcase, "Fresh profile defaults");
         var mock = new MockEdit(SampleArt.Landscape(true));
@@ -135,7 +154,6 @@ internal static class Program
             WindowStartupLocation = WindowStartupLocation.Manual, Position = new PixelPoint(0, 0),
             Width = 1136, Height = 816
         };
-        editor.SetFolder(folder);
         editor.Show();
         var terms = new LicenseWindow();
         terms.Show(editor);
@@ -151,7 +169,7 @@ internal static class Program
         Check(!editor.ApplyButton.IsEnabled && mock.Calls == 0, "No edit at startup");
         Check(editor.Model.SelectedIndex == 1 && editor.Quality.SelectedIndex == 5 &&
             editor.Complexity.SelectedIndex == 2 && editor.Moderation.SelectedIndex == 1, "Visible first-use defaults");
-        Capture(editor, "workspace");
+        Capture(editor, "workspace", folder);
         profile.SetKey("offline-window-test", false);
         var app = (App)Application.Current;
         app.UpdateContrast(new PlatformColorValues { ThemeVariant = PlatformThemeVariant.Dark, ContrastPreference = ColorContrastPreference.High });
@@ -175,7 +193,7 @@ internal static class Program
         Check(File.ReadAllBytes(path).SequenceEqual(day), "Source is untouched");
         Check(mock.Prompt == prompt && mock.Options == showcase, "Showcase settings sent to mock");
         await Settle(editor);
-        Capture(editor, "saved-edit");
+        Capture(editor, "saved-edit", folder);
 
         string oldSource = mock.Input;
         using var paste = ImageFiles.PreviewResult(mock.Result);
@@ -195,12 +213,14 @@ internal static class Program
         Check(editor.ResultPreview.Source == null && editor.Prompt.Text == prompt && editor.Model.SelectedIndex == 1 &&
             editor.Quality.SelectedIndex == 5 && editor.Complexity.SelectedIndex == 2 &&
             editor.Moderation.SelectedIndex == 1, "Replace keeps prompt and settings");
-        string blocked = Path.Combine(root, "blocked");
+        string parent = Directory.CreateDirectory(Path.Combine(root, ParentMarker)).FullName;
+        string blocked = Path.Combine(parent, LeafMarker + "-blocked");
         File.WriteAllText(blocked, "file");
         editor.SetFolder(blocked);
         await editor.ApplyAsync();
-        Check(mock.Calls == 1 && editor.Notice.IsVisible, "Bad folder blocks request");
-        string vanished = Path.Combine(root, "vanished");
+        Check(mock.Calls == 1 && editor.Notice.IsVisible && HasNoDestination(editor.Notice.Text),
+            "Bad folder blocks request without disclosing its location");
+        string vanished = Path.Combine(parent, LeafMarker + "-vanished");
         editor.SetFolder(vanished);
         mock.DuringResponse = () =>
         {
@@ -209,10 +229,11 @@ internal static class Program
         };
         await editor.ApplyAsync();
         Check(mock.Calls == 2 && mock.Input != oldSource && mock.Prompt == prompt, "Second edit independent");
-        Check(editor.ApplyLabel.Text == "Retry save" && !editor.BrowseButton.IsEnabled, "Preserve paid result");
+        Check(editor.ApplyLabel.Text == "Retry save" && !editor.BrowseButton.IsEnabled &&
+            HasNoDestination(editor.Notice.Text) && mock.PrivateRequests, "Private save failure and retry");
         await editor.LoadSourceAsync(() => throw new Exception("Source replacement during recovery"));
         await editor.ApplyAsync();
-        Check(mock.Calls == 2, "Retry while still blocked makes no new request");
+        Check(mock.Calls == 2 && HasNoDestination(editor.Notice.Text), "Private retry makes no new request");
         editor.SetFolder(folder);
         await editor.ApplyAsync();
         await editor.ApplyAsync();
@@ -224,7 +245,7 @@ internal static class Program
         editor.Height = 645;
         Application.Current!.RequestedThemeVariant = ThemeVariant.Light;
         await Settle(editor);
-        Capture(editor, "compact-light");
+        Capture(editor, "compact-light", folder);
         Check(editor.ApplyButton.Bounds.Width > 0 && editor.SourceCanvas.Bounds.Height > 120 &&
             editor.Model.Bounds.Width >= 150 && editor.Viewport.Extent.Width <= editor.Viewport.Viewport.Width + 1, "Compact light layout");
         await editor.LoadSourceAsync(() => ImageFiles.Load(Path.Combine(root, "invalid.png")));
@@ -235,18 +256,25 @@ internal static class Program
         Check(reopened.Prompt == (LocalProfile.CanRemember ? prompt : "") && reopened.Options == showcase && reopened.Folder == folder,
             "Remember settings on normal close");
         var previous = new EditOptions("gpt-image-2.6-flare", "auto", "medium", "auto");
-        profile.SavePreferences(reopened with { Options = previous });
+        string custom = Path.Combine(parent, LeafMarker);
+        profile.SavePreferences(reopened with { Options = previous, Folder = custom });
         var savedMock = new MockEdit(mock.Result);
         var saved = new MainWindow(profile, new ImageClient(savedMock)) { ShowActivated = false, ShowInTaskbar = false };
         saved.Show();
+        Check(saved.FolderLabel.Text == Path.Combine("…", ParentMarker, LeafMarker) &&
+            Equals(ToolTip.GetTip(saved.FolderLabel), custom), "Local folder display and tooltip");
         Check(saved.Model.SelectedIndex == 0 && saved.Quality.SelectedIndex == 0 &&
             saved.Complexity.SelectedIndex == 1 && saved.Moderation.SelectedIndex == 0, "Saved settings still selected");
         profile.SetKey("offline-saved-test", false);
         saved.Prompt.Text = prompt;
         await saved.LoadSourceAsync(() => ImageFiles.Load(path));
         await saved.ApplyAsync();
-        Check(savedMock.Calls == 1 && savedMock.Options == previous, "Saved Auto settings sent unchanged");
+        Check(savedMock.Calls == 1 && savedMock.Options == previous && savedMock.PrivateRequests &&
+            HasNoDestination(saved.Notice.Text) && HasNoDestination(saved.ResultName.Text) &&
+            Directory.GetFiles(custom, "*.png").Length == 1, "Saved settings sent without folder data");
         saved.Close();
+        Check(profile.ReadPreferences().Folder == custom, "Saved destination stays local");
+        Console.WriteLine("Passed private destination, request and error checks.");
         Console.WriteLine("Passed fresh, partial and existing settings checks, including mock submissions.");
     }
 
@@ -257,9 +285,11 @@ internal static class Program
         editor.UpdateLayout();
     }
 
-    private static void Capture(MainWindow editor, string name)
+    private static void Capture(MainWindow editor, string name, string demoFolder)
     {
         if (captureFolder == null) return;
+        Check(editor.FolderLabel.Text == Path.Combine("…", "Pictures", "JAM APImagen") &&
+            Equals(ToolTip.GetTip(editor.FolderLabel), demoFolder), "Only capture the synthetic destination");
         Check(editor.Model.SelectedIndex == 1 && editor.Quality.SelectedIndex == 5 &&
             editor.Complexity.SelectedIndex == 2 && editor.Moderation.SelectedIndex == 1,
             "Expected Sunburst 2.6, Max, High and Low before capturing");
@@ -273,6 +303,7 @@ internal static class Program
     {
         public byte[] Result { get; } = result;
         public int Calls { get; private set; }
+        public bool PrivateRequests { get; private set; } = true;
         public string? Prompt { get; private set; }
         public EditOptions? Options { get; private set; }
         public string Input { get; private set; } = "";
@@ -281,7 +312,11 @@ internal static class Program
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             Calls++;
-            using var json = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+            var body = await request.Content!.ReadAsStringAsync(token);
+            PrivateRequests &= HasNoDestination(request.RequestUri?.AbsoluteUri) &&
+                HasNoDestination(request.Headers.ToString()) && HasNoDestination(request.Content.Headers.ToString()) &&
+                HasNoDestination(body);
+            using var json = JsonDocument.Parse(body);
             var root = json.RootElement;
             Input = root.GetProperty("images")[0].GetProperty("image_url").GetString()!;
             Prompt = root.GetProperty("prompt").GetString();

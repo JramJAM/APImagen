@@ -12,6 +12,8 @@ Use a full Git clone, an x64 .NET 10 SDK, Python 3.11 or later, an internet conn
 
 Personal prompts, credentials, saved profiles, source images and edited images must never enter Git, documentation, screenshots or packages. This includes encrypted copies. Never inspect live user data for testing. Use the procedural artwork, fixed text and mock handler in the shared tests. The manual screenshots are approved synthetic examples.
 
+Keep the entire save destination private, including single folder names and abbreviated labels, even when there are no images. Never collect a real location as a test or scanner input. The editor tests inject a disposable destination before startup, check the label and tooltip before capture, and use distinct synthetic names to test request headers, URLs, bodies and save errors. Keep logs, shared diagnostics, filenames and release notes free of private path fragments.
+
 After checking for existing hooks, enable the project checks with `git config --local core.hooksPath .githooks`. Do not replace unrelated hooks. The project ignores all paths except the named public files. Review the exact changes before staging, including free text and commit messages. A scanner cannot recognize every private sentence.
 
 The review manifest at `packaging/publication.sha256` lists expected Git blob digests for public files except itself, in sorted order. To update an individual pin after reviewing its staged content, use the following command with a known public path in place of README.md. Use `python3` on Linux or your Python 3 interpreter on Windows.
@@ -29,6 +31,8 @@ python3 -I -B tools/privacy.py history HEAD
 ```
 
 The index check reads staged blobs. The history check covers commits since the audited initial app, including content subsequently deleted. Stop on any failure. Do not bypass checks, disclose a suspected secret in diagnostics or push a correction over an unsafe commit.
+
+The checks recognize common Windows drives and shares, Linux and WSL locations, file URLs, shortened labels and serialized destination fields. They also check URL-decoded text. A historical archive traversal test has a single approved digest for its synthetic drive example. New staged files always receive the full check. An isolated name can look like ordinary text. Review all changes, messages and screenshot pixels before approving their exact contents. Reject unexpected directories in a build even if empty.
 
 On Ubuntu 26.04 install the .NET 10 SDK, system fonts and desktop libraries including fontconfig, X11, XRandR, XInput and libSM. For a graphical test on a machine without a display, install `xvfb` and `xauth`. Use `xdg-utils` and a desktop file manager for opening result files and folders. Linux uses X11 or XWayland. See [Avalonia on desktop Linux](https://docs.avaloniaui.net/docs/platform-specific-guides/linux/).
 

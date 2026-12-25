@@ -66,7 +66,7 @@ public partial class MainWindow : Window
         if (profile.RecoveredSettings) Warn("Some saved choices were missing or unavailable. Check the settings and save folder before editing.");
         try { profile.LoadKey(); }
         catch (Exception) { Warn("Could not read the saved API key. Use Add API key to replace or remove it."); }
-        var settings = initialPreferences ?? Preferences.Default;
+        var settings = initialPreferences ?? profile.Defaults;
         folder = settings.Folder;
         SetFolder(folder);
         Configure(Model, EditOptions.Models, settings.Options.Model);
@@ -448,7 +448,7 @@ public partial class MainWindow : Window
         var settings = CurrentPreferences();
         try
         {
-            if (settings != (initialPreferences ?? Preferences.Default)) profile.SavePreferences(settings);
+            if (settings != (initialPreferences ?? profile.Defaults)) profile.SavePreferences(settings);
         }
         catch (Exception)
         {

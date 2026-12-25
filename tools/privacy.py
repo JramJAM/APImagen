@@ -4,10 +4,13 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from urllib.parse import unquote
 
 MANIFEST = "packaging/publication.sha256"
 # Audited initial public history, including its empty root. Later commits need a full manifest.
 BASELINE = "a98f0a49f97b5c4fd6d748d5dac9d952ef8224c1"
+# This exact historical negative test contains an invented absolute drive path.
+ARCHIVE_TEST = "30ba51aec7d21928784a4ba4bc3bcb2769135d5495eb52aae19b96e7bc005b41"
 IMAGES = {
     "assets/APImagen.ico": "1a9d773562d26bb380857ba664943e1fd31d1c186d527f6b37d0ae160c360d70",
     "assets/APImagen.png": "064851668241918388a826a09de9eca94df85e29741c84ce853645c8be258841",
@@ -29,6 +32,25 @@ PRIVATE = re.compile(
 )
 
 
+# Supplement exact blob approval and review. Unlabelled fragments can look like ordinary words.
+DESTINATION = re.compile(
+    r"""(?imx)
+    (?<!\w)[a-z]:[\\/]
+    | \bfile:/+
+    | (?:\\{2}|(?<![:/\w])//)[\w.$?-]+[\\/]
+    | (?:~|%userprofile%|%homedrive%|%homepath%|\$\{?home\}?)[\\/]
+    | /(?:home|users|mnt|media|run/media|volumes|srv|root|tmp|var/tmp)/[\w.%~$-]
+    | (?:^|[\s"'\x60(=])/(?!usr/bin/gdbus"|org/freedesktop/FileManager1")[\w.-]+/
+    | (?:…|\.{3})[\\/]
+    | (?<!\w)(?:folder|destination|save[ _-]?to|(?:save|output|destination)[ _-]?(?:folder|dir(?:ectory)?|path))
+        (?:\\?["'])?\s*[:=]\s*\\?["']
+    | (?<!\w)(?:save[ _-]?to|(?:save|output|destination)[ _-]?(?:folder|dir(?:ectory)?|path))
+        \s*[:=]\s*[\w.-]+
+    | ^[ \t]*(?:folder|destination)\s*:\s*[\w.-]+
+    """
+)
+
+
 def require(ok, reason):
     if not ok:
         raise ValueError(reason)
@@ -39,9 +61,13 @@ def git(*args, data=None):
                           stderr=subprocess.DEVNULL, check=True).stdout
 
 
-def review_text(data):
+def review_text(data, *, historic_archive_test=False):
     require(b"\0" not in data and not PRIVATE.search(data), "possible private or binary content")
-    data.decode("utf-8")
+    text = data.decode("utf-8")
+    if historic_archive_test and hashlib.sha256(data).hexdigest() == ARCHIVE_TEST:
+        return
+    require(not DESTINATION.search(text) and not DESTINATION.search(unquote(text)),
+            "possible private destination")
 
 
 def manifest_paths(data: bytes) -> dict[str, str]:
@@ -94,7 +120,7 @@ def snapshot(revision: str | None) -> dict[str, bytes]:
     for name, data in zip(objects, blobs(list(objects.values())), strict=True):
         require(hashlib.sha256(data).hexdigest() == pins[name], "staged or committed bytes need review")
         if name not in IMAGES:
-            review_text(data)
+            review_text(data, historic_archive_test=revision is not None and name == "tests/test_portable.py")
         contents[name] = data
     return contents
 
