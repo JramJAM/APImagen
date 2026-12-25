@@ -1,0 +1,138 @@
+"""Check the staged or committed Git objects without reading the user's profile or working data."""
+import hashlib
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+MANIFEST = "packaging/publication.sha256"
+# Audited initial public history, including its empty root. Later commits need a full manifest.
+BASELINE = "a98f0a49f97b5c4fd6d748d5dac9d952ef8224c1"
+IMAGES = {
+    "assets/APImagen.ico": "1a9d773562d26bb380857ba664943e1fd31d1c186d527f6b37d0ae160c360d70",
+    "assets/APImagen.png": "064851668241918388a826a09de9eca94df85e29741c84ce853645c8be258841",
+    "docs/screenshots/saved-edit.png": "13b1148f0b20308b51aec58cd0e13ab50e0de5c9da67fd15dde9230be2a5935f",
+    "docs/screenshots/workspace.png": "4ef46885c5bc46eff88a888c42cf512c9c029e55839c06a3a6c157544d2e23c4",
+}
+TEXT = re.compile(
+    r"(?:\.gitignore|\.gitattributes|\.githooks/(?:pre-commit|pre-push|commit-msg|privacy)"
+    r"|LICENSE|THIRD-PARTY-NOTICES\.txt|README\.md|AGENTS\.md|Directory\.Build\.props"
+    r"|docs/DEVELOPMENT\.md|packaging/linux/(?:launch\.sh|runtime-files\.txt)"
+    r"|(?:tools|tests)/[A-Za-z0-9_]+\.py|scripts/build-(?:linux\.sh|windows\.ps1)"
+    r"|(?:tests|src)/(?:[A-Za-z0-9_.-]+\.(?:cs|axaml|csproj)|app\.manifest|packages\.lock\.json))"
+)
+# These checks supplement review. Arbitrary prose cannot reliably be classified as a private prompt.
+PRIVATE = re.compile(
+    rb"(?i)(?:\bsk-(?:proj-|svcacct-)?[a-z0-9_-]{18,}|\b(?:gh[pousr]_|github_pat_)[a-z0-9_]{16,}"
+    rb"|-----BEGIN [A-Z ]*PRIVATE KEY-----|Bearer +[a-z0-9._~-]{20,}|data:image/[\w.+-]+;base64,[A-Za-z0-9+/]{64,}"
+    rb"|[a-z]:[\\/]Users[\\/]|/(?:home|Users)/[\w.-]+/|/mnt/[a-z]/Users/)"
+)
+
+
+def require(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+def git(*args, data=None):
+    return subprocess.run(["git", "--no-replace-objects", *args], input=data, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, check=True).stdout
+
+
+def review_text(data):
+    require(b"\0" not in data and not PRIVATE.search(data), "possible private or binary content")
+    data.decode("utf-8")
+
+
+def manifest_paths(data: bytes) -> dict[str, str]:
+    pins = {}
+    for line in data.decode("ascii").splitlines():
+        digest, separator, name = line.partition("  ")
+        require(separator and re.fullmatch("[a-f0-9]{64}", digest), "invalid approval record")
+        require(name in IMAGES or TEXT.fullmatch(name), "unapproved publication path")
+        require(name not in pins and name.lower() not in {p.lower() for p in pins}, "duplicate approval")
+        pins[name] = digest
+    require(IMAGES.items() <= pins.items(), "unreviewed screenshot or icon")
+    require(data == "".join(f"{pins[k]}  {k}\n" for k in sorted(pins)).encode("ascii"),
+            "manifest must be canonical and sorted")
+    return pins
+
+
+def blobs(ids):
+    # Batched reads avoid spawning a process per approved file. Reject unexpectedly
+    # large objects before loading content. No path or blob text enters diagnostics.
+    query = b"".join(oid + b"\n" for oid in ids)
+    entries = git("cat-file", "--batch-check", data=query).splitlines()
+    require(len(entries) == len(ids), "missing objects")
+    for entry in entries:
+        oid, kind, size = entry.split()
+        require(kind == b"blob" and int(size) <= 2_000_000, "unexpected object type or size")
+    stream = git("cat-file", "--batch", data=query)
+    pos = 0
+    for entry in entries:
+        require(stream.startswith(entry + b"\n", pos), "Git object read failed")
+        pos += len(entry) + 1
+        end = pos + int(entry.split()[2])
+        yield stream[pos:end]
+        pos = end + 1
+
+
+def snapshot(revision: str | None) -> dict[str, bytes]:
+    entries = git("ls-files", "--stage", "-z") if revision is None else git("ls-tree", "-rz", revision)
+    objects = {}
+    for record in entries.split(b"\0")[:-1]:
+        meta, name = record.split(b"\t", 1)
+        mode, second, third = meta.split()
+        require(mode in (b"100644", b"100755") and (third == b"0" if revision is None else second == b"blob"),
+                "links, submodules and unresolved entries are not allowed")
+        objects[name.decode("ascii")] = second if revision is None else third
+    require(MANIFEST in objects, "missing review manifest")
+    approval = next(blobs([objects.pop(MANIFEST)]))
+    pins = manifest_paths(approval)
+    require(pins.keys() == objects.keys(), "file list differs from the reviewed manifest")
+    contents = {}
+    for name, data in zip(objects, blobs(list(objects.values())), strict=True):
+        require(hashlib.sha256(data).hexdigest() == pins[name], "staged or committed bytes need review")
+        if name not in IMAGES:
+            review_text(data)
+        contents[name] = data
+    return contents
+
+
+def history(ref: str) -> None:
+    require(git("rev-parse", "--is-shallow-repository").strip() == b"false", "full history required")
+    commit = git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}").decode().strip()
+    if git("cat-file", "-t", ref).strip() == b"tag":
+        review_text(git("cat-file", "tag", ref))
+    exclusions = []
+    if git("cat-file", "--batch-check", data=BASELINE.encode() + b"\n").split()[1] == b"commit":
+        exclusions.append("^" + BASELINE)
+    for oid in git("rev-list", commit, *exclusions).decode().splitlines():
+        review_text(git("show", "-s", "--format=%B", oid))
+        snapshot(oid)
+
+
+def main(args):
+    match args:
+        case ["index"]:
+            snapshot(None)
+        case ["message", path]:
+            review_text(Path(path).read_bytes())
+        case ["history", ref]:
+            history(ref)
+        case ["push"]:
+            for line in sys.stdin:
+                _, local, _, _ = line.split()
+                require(re.fullmatch("[0-9a-f]{40}", local), "invalid push input")
+                if local != "0" * 40:
+                    history(local)
+        case _:
+            raise ValueError("expected index, history REF, message FILE or push")
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except (UnicodeError, OSError, subprocess.SubprocessError, ValueError):
+        sys.exit("Privacy check stopped publication. Check reviewed paths, blob hashes, messages and full history locally.")
+    print("APImagen publication checks passed.")

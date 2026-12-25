@@ -30,7 +30,12 @@ internal static class Program
         }
         else builder.UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
         builder.SetupWithoutStarting();
-        if (args is ["--capture", var folder]) captureFolder = Directory.CreateDirectory(folder).FullName;
+        if (args is ["--capture", var folder])
+        {
+            if (Directory.Exists(folder) || File.Exists(folder))
+                throw new ArgumentException("Choose a new directory for synthetic captures.");
+            captureFolder = Directory.CreateDirectory(folder).FullName;
+        }
         else if (args.Length != 0) throw new ArgumentException("Use --capture and an output directory or no arguments.");
         int status = 1;
         using var stop = new CancellationTokenSource(TimeSpan.FromMinutes(3));
@@ -95,6 +100,24 @@ internal static class Program
         Check(!profile.HasSavedKey && second.Key == null && profile.IsSessionKey, "Session key is temporary");
         profile.SetKey(null, false);
         Check(profile.Key == "offline-env-value", "Remove override");
+
+        var previous = new EditOptions("gpt-image-2.6-flare", "auto", "medium", "auto");
+        foreach (var (partial, expected) in new (EditOptions?, EditOptions)[]
+        {
+            (null, EditOptions.Default),
+            (previous with { Model = null! }, previous with { Model = "gpt-image-2.6-sunburst" }),
+            (previous with { Quality = "" }, previous with { Quality = "max" }),
+            (previous with { Complexity = "unknown" }, previous with { Complexity = "high" }),
+            (previous with { Moderation = null! }, previous with { Moderation = "low" }),
+            (previous, previous)
+        })
+        {
+            profile.SavePreferences(settings with { Options = partial! });
+            var recovered = second.ReadPreferences();
+            Check(recovered.Options == expected && recovered.Folder == directory &&
+                recovered.Prompt == (LocalProfile.CanRemember ? settings.Prompt : ""), "Independent setting recovery");
+            Check(second.RecoveredSettings == (partial != expected), "Only warn on missing or invalid preferences");
+        }
     }
 
     private static async Task TestEditor(string root)
@@ -102,7 +125,9 @@ internal static class Program
         Application.Current!.RequestedThemeVariant = ThemeVariant.Dark;
         string folder = Path.Combine(root, "Pictures", "JAM APImagen");
         var profile = new LocalProfile(Path.Combine(root, "editor"), null);
-        profile.SavePreferences(new("", EditOptions.Default, folder));
+        // Start with no key or saved settings. Redirect only the output into the sandbox.
+        var showcase = new EditOptions("gpt-image-2.6-sunburst", "max", "high", "low");
+        Check(profile.ReadPreferences().Options == showcase, "Fresh profile defaults");
         var mock = new MockEdit(SampleArt.Landscape(true));
         var editor = new MainWindow(profile, new ImageClient(mock))
         {
@@ -110,6 +135,7 @@ internal static class Program
             WindowStartupLocation = WindowStartupLocation.Manual, Position = new PixelPoint(0, 0),
             Width = 1136, Height = 816
         };
+        editor.SetFolder(folder);
         editor.Show();
         var terms = new LicenseWindow();
         terms.Show(editor);
@@ -123,6 +149,8 @@ internal static class Program
         keys.Close();
         await Settle(editor);
         Check(!editor.ApplyButton.IsEnabled && mock.Calls == 0, "No edit at startup");
+        Check(editor.Model.SelectedIndex == 1 && editor.Quality.SelectedIndex == 5 &&
+            editor.Complexity.SelectedIndex == 2 && editor.Moderation.SelectedIndex == 1, "Visible first-use defaults");
         Capture(editor, "workspace");
         profile.SetKey("offline-window-test", false);
         var app = (App)Application.Current;
@@ -131,9 +159,6 @@ internal static class Program
         app.UpdateContrast(new PlatformColorValues { ThemeVariant = PlatformThemeVariant.Dark });
         const string prompt = "Turn the bright afternoon into a warm lavender sunset. Add a few stars and soft peach reflections on the water. Keep the mountains, pines and sailboat in the same places.";
         editor.Prompt.Text = prompt;
-        editor.Model.SelectedIndex = 1;
-        editor.Quality.SelectedIndex = 3;
-        editor.Complexity.SelectedIndex = 2;
         string path = Path.Combine(root, "Alpine lake.png");
         var day = SampleArt.Landscape(false);
         File.WriteAllBytes(path, day);
@@ -148,7 +173,7 @@ internal static class Program
         Check(mock.Calls == 1 && editor.ShowButton.IsEnabled && editor.ResultPreview.Source != null,
             "One edit per action and successful preview. " + editor.Notice.Text);
         Check(File.ReadAllBytes(path).SequenceEqual(day), "Source is untouched");
-        Check(mock.Prompt == prompt && mock.Model == "gpt-image-2.6-sunburst", "Chosen settings sent");
+        Check(mock.Prompt == prompt && mock.Options == showcase, "Showcase settings sent to mock");
         await Settle(editor);
         Capture(editor, "saved-edit");
 
@@ -168,7 +193,8 @@ internal static class Program
         }
         else await editor.LoadSourceAsync(() => ImageFiles.FromClipboard(paste));
         Check(editor.ResultPreview.Source == null && editor.Prompt.Text == prompt && editor.Model.SelectedIndex == 1 &&
-            editor.Quality.SelectedIndex == 3 && editor.Complexity.SelectedIndex == 2, "Replace keeps prompt and settings");
+            editor.Quality.SelectedIndex == 5 && editor.Complexity.SelectedIndex == 2 &&
+            editor.Moderation.SelectedIndex == 1, "Replace keeps prompt and settings");
         string blocked = Path.Combine(root, "blocked");
         File.WriteAllText(blocked, "file");
         editor.SetFolder(blocked);
@@ -206,8 +232,22 @@ internal static class Program
         Check(editor.SourcePreview.Source == null && !editor.ApplyButton.IsEnabled && mock.Calls == 2, "Failed replacement disarms previous source");
         editor.Close();
         var reopened = profile.ReadPreferences();
-        Check(reopened.Prompt == (LocalProfile.CanRemember ? prompt : "") && reopened.Options.Model == mock.Model && reopened.Folder == folder,
+        Check(reopened.Prompt == (LocalProfile.CanRemember ? prompt : "") && reopened.Options == showcase && reopened.Folder == folder,
             "Remember settings on normal close");
+        var previous = new EditOptions("gpt-image-2.6-flare", "auto", "medium", "auto");
+        profile.SavePreferences(reopened with { Options = previous });
+        var savedMock = new MockEdit(mock.Result);
+        var saved = new MainWindow(profile, new ImageClient(savedMock)) { ShowActivated = false, ShowInTaskbar = false };
+        saved.Show();
+        Check(saved.Model.SelectedIndex == 0 && saved.Quality.SelectedIndex == 0 &&
+            saved.Complexity.SelectedIndex == 1 && saved.Moderation.SelectedIndex == 0, "Saved settings still selected");
+        profile.SetKey("offline-saved-test", false);
+        saved.Prompt.Text = prompt;
+        await saved.LoadSourceAsync(() => ImageFiles.Load(path));
+        await saved.ApplyAsync();
+        Check(savedMock.Calls == 1 && savedMock.Options == previous, "Saved Auto settings sent unchanged");
+        saved.Close();
+        Console.WriteLine("Passed fresh, partial and existing settings checks, including mock submissions.");
     }
 
     private static async Task Settle(Window editor)
@@ -220,9 +260,13 @@ internal static class Program
     private static void Capture(MainWindow editor, string name)
     {
         if (captureFolder == null) return;
+        Check(editor.Model.SelectedIndex == 1 && editor.Quality.SelectedIndex == 5 &&
+            editor.Complexity.SelectedIndex == 2 && editor.Moderation.SelectedIndex == 1,
+            "Expected Sunburst 2.6, Max, High and Low before capturing");
         using var target = new RenderTargetBitmap(new PixelSize((int)editor.Bounds.Width, (int)editor.Bounds.Height));
         target.Render(editor);
-        target.Save(Path.Combine(captureFolder, name + ".png"), PngBitmapEncoderOptions.Default);
+        using var output = new FileStream(Path.Combine(captureFolder, name + ".png"), FileMode.CreateNew);
+        target.Save(output, PngBitmapEncoderOptions.Default);
     }
 
     private sealed class MockEdit(byte[] result) : HttpMessageHandler
@@ -230,7 +274,7 @@ internal static class Program
         public byte[] Result { get; } = result;
         public int Calls { get; private set; }
         public string? Prompt { get; private set; }
-        public string? Model { get; private set; }
+        public EditOptions? Options { get; private set; }
         public string Input { get; private set; } = "";
         public Action? DuringResponse { get; set; }
 
@@ -241,7 +285,8 @@ internal static class Program
             var root = json.RootElement;
             Input = root.GetProperty("images")[0].GetProperty("image_url").GetString()!;
             Prompt = root.GetProperty("prompt").GetString();
-            Model = root.GetProperty("model").GetString();
+            Options = new(root.GetProperty("model").GetString()!, root.GetProperty("quality").GetString()!,
+                root.GetProperty("complexity").GetString()!, root.GetProperty("moderation").GetString()!);
             DuringResponse?.Invoke();
             return new(HttpStatusCode.OK)
             {

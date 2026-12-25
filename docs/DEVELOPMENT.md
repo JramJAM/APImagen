@@ -6,7 +6,29 @@ Both launchers run the same `src/APImagen.csproj` on .NET 10. Avalonia renders t
 
 ## Prerequisites
 
-Use an x64 .NET 10 SDK, an internet connection to restore NuGet packages and Windows 11 with PowerShell 7 or an x64 Linux desktop with Bash. For Windows and Linux builds from one PC, install a .NET 10 SDK inside a WSL 2 distribution too. Windows and Linux build intermediates are separated under `build/`. Run the commands at the repository root.
+Use a full Git clone, an x64 .NET 10 SDK, Python 3.11 or later, an internet connection to restore NuGet packages and Windows 11 with PowerShell 7 or an x64 Linux desktop with Bash. For Windows and Linux builds from one PC, install these tools inside a WSL 2 distribution too. Windows and Linux build intermediates are separated under `build/`. Run the commands at the repository root.
+
+## Publication privacy
+
+Personal prompts, credentials, saved profiles, source images and edited images must never enter Git, documentation, screenshots or packages. This includes encrypted copies. Never inspect live user data for testing. Use the procedural artwork, fixed text and mock handler in the shared tests. The manual screenshots are approved synthetic examples.
+
+After checking for existing hooks, enable the project checks with `git config --local core.hooksPath .githooks`. Do not replace unrelated hooks. The project ignores all paths except the named public files. Review the exact changes before staging, including free text and commit messages. A scanner cannot recognize every private sentence.
+
+The review manifest at `packaging/publication.sha256` lists expected Git blob digests for public files except itself, in sorted order. To update an individual pin after reviewing its staged content, use the following command with a known public path in place of README.md. Use `python3` on Linux or your Python 3 interpreter on Windows.
+
+```sh
+python3 -I -B -c "import hashlib,subprocess; print(hashlib.sha256(subprocess.check_output(['git','show',':README.md'])).hexdigest())"
+```
+
+Review only named changes. Do not automatically approve the checkout or a screenshot directory. Icons and screenshots also have independent pins in `tools/privacy.py`. Inspect the pixels, metadata and fixture provenance before changing those pins. The developer rules in the repository's AGENTS.md cover additions and exceptions.
+
+```sh
+python3 -I -B tools/privacy.py index
+python3 -I -B -m unittest discover -s tests -p "test_*.py"
+python3 -I -B tools/privacy.py history HEAD
+```
+
+The index check reads staged blobs. The history check covers commits since the audited initial app, including content subsequently deleted. Stop on any failure. Do not bypass checks, disclose a suspected secret in diagnostics or push a correction over an unsafe commit.
 
 On Ubuntu 26.04 install the .NET 10 SDK, system fonts and desktop libraries including fontconfig, X11, XRandR, XInput and libSM. For a graphical test on a machine without a display, install `xvfb` and `xauth`. Use `xdg-utils` and a desktop file manager for opening result files and folders. Linux uses X11 or XWayland. See [Avalonia on desktop Linux](https://docs.avaloniaui.net/docs/platform-specific-guides/linux/).
 
@@ -26,7 +48,7 @@ The default run uses an isolated Avalonia display and the Skia renderer. For nat
 env -u WAYLAND_DISPLAY xvfb-run -a -s "-screen 0 1520x990x24" dotnet run --project tests/APImagen.Tests.csproj -c Release --no-build -- --native --isolated-clipboard
 ```
 
-Use `--isolated-clipboard` only under a disposable X server. It replaces the test display’s clipboard with a generated image. To capture the running editor, append `-- --capture build/screenshots` to the default run, or append `--capture build/screenshots` to the Xvfb command. Review the resulting images before copying any of them into the manual.
+Use `--isolated-clipboard` only under a disposable X server. It replaces the test display’s clipboard with a generated image. To capture the running editor, append `-- --capture build/screenshots` to the default run, or append `--capture build/screenshots` to the Xvfb command. Choose a new directory every time. Inspect the resulting images before copying any of them into the manual.
 
 ## Portable builds
 
@@ -34,18 +56,28 @@ On Windows, run the following in PowerShell 7.
 
 ```powershell
 ./scripts/build-windows.ps1
+./scripts/build-windows.ps1 -Verify
 ```
 
 On Linux, including inside WSL 2, run the following.
 
 ```sh
 bash scripts/build-linux.sh
+bash scripts/build-linux.sh --verify
 ```
 
-The outputs are `dist/windows/JAM APImagen/` and `dist/linux/JAM APImagen/`. Both builds include the .NET runtime. The Windows executable bundles libraries and extracts native dependencies in the user’s temporary area. The Linux launcher resolves its own directory and starts the native executable under `app/`. Preserve both Linux executable bits when transferring the folder. To check a build, copy the entire folder to an unrelated temporary directory and start the top-level launcher there. Verify the editor, License window, app/LICENSE, app/THIRD-PARTY-NOTICES.txt and both manual images. Never use private images or submit a paid edit in a build check.
+Both scripts build from the reviewed **HEAD** commit in a new temporary directory. Untracked or uncommitted files do not enter the build. To exercise a staged candidate before committing, run `python3 -I -B tools/build.py test-index linux` or the Windows equivalent ending in `windows`. This produces no deliverable.
+
+The folders are `dist/windows/JAM APImagen/` and `dist/linux/JAM APImagen/`. The scripts also create a verified ZIP or tar.gz in `dist/packages/`. Keep the local receipts in `build/privacy/` out of Git. If the destination contains unexpected files, has changed since verification or lacks a receipt, preserve it and use a new clean clone. Do not package a live directory or reuse existing archives as build inputs.
+
+Verify on the same platform with the same Python and compression library that built the archive. The checks compare the commit, inventory, exact bytes, archive metadata and help files. Only transfer verified archives. Compare their SHA-256 hashes after any copy or rename. For a requested release, verify both platforms against the same reviewed commit, inspect each extracted package outside the source tree and verify the published downloads. Never upload a build directory, receipt or test capture folder.
+
+Both apps include the .NET runtime. The Windows executable extracts native dependencies in the user’s temporary area. The Linux launcher resolves its own directory and starts the native executable under `app/`. Preserve both Linux executable bits when transferring the folder. Check the editor, License window, app/LICENSE, app/THIRD-PARTY-NOTICES.txt and both manual images using an isolated profile.
 
 ## API contract
 
 See the [OpenAI image edit reference](https://developers.openai.com/api/reference/resources/images/methods/edit/) and [complexity guide](https://developers.openai.com/api/docs/guides/image-generation/#set-image-complexity). Only the two GPT Image 2.6 models with documented planning controls are offered. A request carries the complete prompt, one data URL, all four chosen settings, `n=1`, `output_format=png` and `store=false`. A new request never includes a previous request ID, edit state, filename or local path. The image endpoint uses `complexity` for image planning. SVG reasoning settings do not apply to this PNG workflow.
 
-When upgrading a dependency or runtime, review the lockfiles and third-party notices together.
+Only when the user applies an edit, the API key authenticates the HTTPS request in its Authorization header. The request body carries the prepared image, prompt and edit settings. Local credentials and preferences files are never uploaded. Disabling edit continuation does not promise zero retention by OpenAI.
+
+When upgrading a dependency or runtime, review the lockfiles, Linux runtime inventory and third-party notices together.

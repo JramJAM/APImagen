@@ -55,9 +55,11 @@ internal sealed class LocalProfile(string directory, string? environmentKey)
     public bool HasEnvironmentKey => ImageClient.IsValidKey(environmentKey);
     public string? Key { get; private set; }
     public bool IsSessionKey { get; private set; }
+    public bool RecoveredSettings { get; private set; }
 
     public Preferences ReadPreferences()
     {
+        RecoveredSettings = false;
         if (!File.Exists(SettingsPath)) return Preferences.Default;
         Preferences settings;
         if (OperatingSystem.IsWindows()) settings = Read<Preferences>(SettingsPath);
@@ -66,12 +68,10 @@ internal sealed class LocalProfile(string directory, string? environmentKey)
             var saved = Read<LinuxPreferences>(SettingsPath);
             settings = new("", saved.Options, saved.Folder);
         }
-        if (settings.Options is not { } o || !EditOptions.Models.Contains(o.Model) ||
-            !EditOptions.Qualities.Contains(o.Quality) || !EditOptions.Complexities.Contains(o.Complexity) ||
-            !EditOptions.Moderations.Contains(o.Moderation) || settings.Prompt == null ||
-            !Preferences.IsValidFolder(settings.Folder))
-            throw new InvalidDataException();
-        return settings;
+        var restored = new Preferences(settings.Prompt ?? "", EditOptions.Restore(settings.Options),
+            Preferences.IsValidFolder(settings.Folder) ? settings.Folder : Preferences.Default.Folder);
+        RecoveredSettings = restored != settings;
+        return restored;
     }
 
     public void SavePreferences(Preferences settings)

@@ -1,0 +1,119 @@
+"""Exercise the publication guard offline in disposable repositories."""
+
+import hashlib
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+from privacy import manifest_paths
+
+MANIFEST = "packaging/publication.sha256"
+PRIVATE_NAME = "synthetic-private-filename"
+PRIVATE_DATA = b"synthetic-private-contents"
+
+
+class PublicationTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.repo = Path(temporary.name)
+        # Never inherit a caller's Git index, repository, hooks or signing config.
+        self.env = {k: v for k, v in os.environ.items()
+                    if k.upper() in {"PATH", "SYSTEMROOT", "TEMP", "TMP", "PATHEXT", "LANG"}}
+        self.env.update(HOME=str(self.repo), GIT_CONFIG_NOSYSTEM="1",
+                        GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0")
+        self.git("init", "--quiet", "--template=", "--initial-branch=main")
+        self.git("config", "user.name", "Offline Test")
+        self.git("config", "user.email", "test@example.invalid")
+
+        # Also works in a source export with no .git directory. Never walk the
+        # checkout or copy additional files that may be next to approved ones.
+        manifest_path = ROOT / MANIFEST
+        self.assertEqual(manifest_path.resolve(strict=True), manifest_path)
+        manifest = manifest_path.read_bytes().replace(b"\r\n", b"\n")
+        self.write(MANIFEST, manifest)
+        for name, digest in manifest_paths(manifest).items():
+            path = ROOT / name
+            self.assertTrue(path.is_relative_to(ROOT))
+            self.assertEqual(path.resolve(strict=True), path)
+            data = path.read_bytes()
+            if path.suffix not in (".png", ".ico"):
+                data = data.replace(b"\r\n", b"\n")
+            self.assertEqual(hashlib.sha256(data).hexdigest(), digest)
+            self.write(name, data)
+        self.git("add", "--force", "--all")
+        self.git("commit", "--quiet", "-m", "Reviewed fixture")
+
+    def write(self, name, data):
+        path = self.repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+
+    def git(self, *args):
+        return subprocess.run(["git", *args], cwd=self.repo, env=self.env,
+                              capture_output=True, check=True).stdout
+
+    def guard(self, *args, allowed, payload=None):
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", "tools/privacy.py", *args],
+            cwd=self.repo, env=self.env, capture_output=True, input=payload)
+        output = result.stdout + result.stderr
+        self.assertNotIn(PRIVATE_NAME.encode(), output)
+        self.assertNotIn(PRIVATE_DATA, output)
+        self.assertNotIn(b"Traceback", output)
+        self.assertEqual(result.returncode == 0, allowed, output)
+
+    def test_ordinary_add_ignores_private_files_and_stale_builds(self):
+        for name in (
+            f"docs/screenshots/{PRIVATE_NAME}.png", "Pictures/JAM APImagen/edit.png",
+            "assets/source.jpeg", "prompt.txt", "profile.json", ".env.local",
+            "JAM APImagen/credential.dat", "JAM APImagen/preferences.dat",
+            "src/extra.cs", ".hidden", "dist/windows/JAM APImagen/app/stale.txt",
+            "dist/linux/JAM APImagen/app/stale.png", "build/extra.cs",
+        ):
+            self.write(name, PRIVATE_DATA)
+        self.git("add", "--all")
+        self.assertEqual(self.git("diff", "--cached", "--name-only"), b"")
+        self.guard("index", allowed=True)
+        self.guard("history", "HEAD", allowed=True)
+
+    def test_force_added_file_remains_in_history_after_deletion(self):
+        name = f"docs/screenshots/{PRIVATE_NAME}.png"
+        self.write(name, b"\x89PNG\r\n\x1a\n" + PRIVATE_DATA)
+        self.git("add", "--force", "--", name)
+        self.guard("index", allowed=False)
+        self.git("commit", "--quiet", "-m", "Synthetic unsafe commit")
+        self.git("rm", "--quiet", "--", name)
+        self.git("commit", "--quiet", "-m", "Remove synthetic file")
+        self.guard("index", allowed=True)
+        self.guard("history", "HEAD", allowed=False)
+        head = self.git("rev-parse", "HEAD").strip()
+        self.guard("push", allowed=False, payload=b"refs/heads/main " + head + b" refs/heads/main " + b"0" * 40 + b"\n")
+
+    def test_secret_like_message_and_opaque_profile_are_blocked(self):
+        self.write("message.txt", b"Bearer " + PRIVATE_DATA * 2)
+        self.guard("message", "message.txt", allowed=False)
+        self.write("credential.dat", bytes(range(256)))
+        self.git("add", "--force", "--", "credential.dat")
+        self.guard("index", allowed=False)
+
+    def test_guard_reads_staged_blobs_even_after_worktree_is_restored(self):
+        for name in ("docs/screenshots/workspace.png", "src/Program.cs", "README.md"):
+            with self.subTest(name=name):
+                path = self.repo / name
+                original = path.read_bytes()
+                path.write_bytes(original + PRIVATE_DATA)
+                self.git("add", "--", name)
+                path.write_bytes(original)
+                self.guard("index", allowed=False)
+                self.git("restore", "--staged", "--", name)
+        self.guard("index", allowed=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -63,6 +63,7 @@ public partial class MainWindow : Window
 
         try { initialPreferences = profile.ReadPreferences(); }
         catch (Exception) { Warn("Could not read your saved preferences. Check the prompt, settings and save folder."); }
+        if (profile.RecoveredSettings) Warn("Some saved choices were missing or unavailable. Check the settings and save folder before editing.");
         try { profile.LoadKey(); }
         catch (Exception) { Warn("Could not read the saved API key. Use Add API key to replace or remove it."); }
         var settings = initialPreferences ?? Preferences.Default;

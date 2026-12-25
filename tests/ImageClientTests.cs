@@ -16,7 +16,7 @@ internal static class ImageClientTests
         Check(ImageClient.IsValidKey(Key) && !ImageClient.IsValidKey(null)
             && !ImageClient.IsValidKey("") && !ImageClient.IsValidKey("two words")
             && !ImageClient.IsValidKey("line\nbreak") && !ImageClient.IsValidKey("é"), "Key validation");
-        Check(EditOptions.Default == new EditOptions("gpt-image-2.6-flare", "auto", "medium", "auto"), "Defaults");
+        Check(EditOptions.Default == new EditOptions("gpt-image-2.6-sunburst", "max", "high", "low"), "Defaults");
 
         var handler = new OfflineHandler();
         using var client = new ImageClient(handler);

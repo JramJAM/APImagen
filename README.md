@@ -13,7 +13,9 @@ The app sends your prompt and the prepared image directly to the OpenAI Images A
 3. Look at **Save to**. The default is **JAM APImagen** in your Pictures folder. Select **Change…** to choose another folder. Hover over the displayed folder to see its full path.
 4. Paste a description into **Prompt**. For example, “Change the background to pale blue. Keep the subject, framing and lighting unchanged.”
 
-![Empty JAM APImagen window on Linux with the source, result, prompt, four settings and save folder](docs/screenshots/workspace.png)
+![Empty JAM APImagen workspace on Linux showing Sunburst 2.6, Max quality, High complexity and Low moderation](docs/screenshots/workspace.png)
+
+The app starts with **Sunburst 2.6**, **Max** quality, **High** complexity and **Low** moderation. Max quality can cost more. Choose a lower quality before editing if you want to keep costs down. For standard filtering, choose Auto moderation.
 
 **Where your key and settings go**
 
@@ -30,7 +32,7 @@ The app sends your prompt and the prepared image directly to the OpenAI Images A
 3. Wait for **Saved**. Use **Open** to view the new PNG, **Show file** to locate it in your file manager or **Open folder** for the current destination.
 4. Drop, browse for or paste the next image. The prompt and settings stay in place. Press **Ctrl+Enter** again.
 
-![Windows editor showing a daytime mountain lake beside a sunset result, the retained prompt and the Saved indicator](docs/screenshots/saved-edit.png)
+![Windows editor showing an alpine lake and sunset example with Sunburst 2.6, Max quality, High complexity, Low moderation and the Saved indicator](docs/screenshots/saved-edit.png)
 
 The two illustrations above are offline test images. They demonstrate the workflow without making a paid request.
 
@@ -45,7 +47,7 @@ Each saved filename includes the source name, time and a unique suffix. Selectin
 | **Complexity** | Low, Medium, High | How much the model plans before rendering. Try Low for a small change or High for detailed layouts. |
 | **Moderation** | Auto, Low | Auto uses standard filtering. Low is less restrictive. OpenAI safety rules still apply. |
 
-The starting settings are Flare 2.6, Auto quality, Medium complexity and Auto moderation. All four selections are sent with each edit. See [OpenAI’s editing reference](https://developers.openai.com/api/reference/resources/images/methods/edit/) and [image planning guide](https://developers.openai.com/api/docs/guides/image-generation/#set-image-complexity).
+The app remembers your selections, including Auto. If a saved choice is missing, only that control returns to its starting value. All four selections are sent with each edit. See [OpenAI’s editing reference](https://developers.openai.com/api/reference/resources/images/methods/edit/) and [image planning guide](https://developers.openai.com/api/docs/guides/image-generation/#set-image-complexity).
 
 ### Keyboard shortcuts
 

@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+if command -v uv >/dev/null 2>&1 && python_path=$(uv python find --offline 2>/dev/null); then
+    exec "$python_path" -I -B tools/privacy.py "$@"
+elif command -v py >/dev/null 2>&1; then
+    exec py -3 -I -B tools/privacy.py "$@"
+elif command -v python3 >/dev/null 2>&1; then
+    exec python3 -I -B tools/privacy.py "$@"
+else
+    exec python -I -B tools/privacy.py "$@"
+fi

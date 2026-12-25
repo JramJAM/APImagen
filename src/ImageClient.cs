@@ -13,7 +13,14 @@ internal sealed record EditOptions(string Model, string Quality, string Complexi
     public static readonly string[] Qualities = ["auto", "low", "medium", "high", "xhigh", "max"];
     public static readonly string[] Complexities = ["low", "medium", "high"];
     public static readonly string[] Moderations = ["auto", "low"];
-    public static EditOptions Default { get; } = new(Models[0], "auto", "medium", "auto");
+    public static EditOptions Default { get; } = new("gpt-image-2.6-sunburst", "max", "high", "low");
+
+    // Recover each control independently. Auto is a valid saved choice for quality and moderation.
+    public static EditOptions Restore(EditOptions? saved) => new(
+        Models.Contains(saved?.Model) ? saved!.Model : Default.Model,
+        Qualities.Contains(saved?.Quality) ? saved!.Quality : Default.Quality,
+        Complexities.Contains(saved?.Complexity) ? saved!.Complexity : Default.Complexity,
+        Moderations.Contains(saved?.Moderation) ? saved!.Moderation : Default.Moderation);
 }
 
 internal sealed class EditException(string message) : Exception(message) { }
