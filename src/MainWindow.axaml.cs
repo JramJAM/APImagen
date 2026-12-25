@@ -274,7 +274,7 @@ public partial class MainWindow : Window
     }
 
     private bool StillClick(PointerEventArgs e) =>
-        InLicenseArea(e) && (e.GetPosition(this) - licenseStart).Length < 4;
+        InLicenseArea(e) && ((Vector)(e.GetPosition(this) - licenseStart)).Length < 4;
 
     private void LicensePressed(object? sender, PointerPressedEventArgs e)
     {
