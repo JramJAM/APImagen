@@ -39,13 +39,14 @@ After **Import folder**, choose a button beside **Quick Edit**. Check the count 
 
 | Mode | Example with three selected pictures | Use it for |
 | --- | --- | --- |
-| **Combined Batch** | **1 paid request**, 1 result | Put the subject from one photo into a scene from another. |
 | **Split Batch** | **3 paid requests**, 3 separate results if all succeed | Give each picture the same lighting, framing or style. |
+| **Combined Batch** | **1 paid request**, 1 result | Put the subject from one photo into a scene from another. |
+| **Combined Batch** with **Rotation** | With one locked reference and two unlocked pictures, **2 paid requests**, up to 2 results | Reuse the same reference for several pictures. |
 
 1. Click thumbnails in the order you want. A border and number mark each pick. Click again to remove it. In **Split Batch**, **Select all** adds every remaining image in gallery order. The app checks the files locally. On a large folder this can take a while.
-2. For **Combined Batch**, refer to the numbers in your prompt. For example, “Place the balloon from image 1 over the dunes in image 2.” All selected sources travel together in one edit. For **Split Batch**, write instructions that make sense for each picture on its own.
+2. For **Combined Batch** with Rotation off, refer to the numbers in your prompt. For example, “Place the balloon from image 1 over the dunes in image 2.” All selected sources travel together in one edit. For **Split Batch**, write instructions that make sense for each picture on its own.
 3. Review the selected count, paid requests, prompt, settings and **Save to** folder. Select **Apply prompt** or press **Ctrl+Enter** once. Choosing a mode or selecting pictures never sends an edit. Once the app accepts your group, it clears the unlocked selections and keeps the current mode for your next group.
-4. Follow **Results**. A combined edit has one card. It initially shows the last source so you can tell pairs apart. Hover over its title to see all the source names in order. A split batch has one card per source. Each can succeed or fail independently, even if another finishes first.
+4. Follow **Results**. Each request has its own card. A multi-image card initially shows the last image in that request. Hover over its title to see all the source names in order. Each request can succeed or fail independently, even if another finishes first.
 
 ### Keep a reference image selected
 
@@ -60,9 +61,23 @@ In **Combined Batch**, every selected thumbnail starts with an open padlock at t
 
 **Clear** removes all current picks and locks. Switching between Combined and Split keeps the selected pictures in order and removes locks. **Single edit**, clicking the active mode again, importing a folder or opening a single file resets the batch selection. These actions leave submitted edits alone.
 
+### Use the same references for several pictures
+
+**Rotation** pairs the locked pictures with one unlocked picture at a time. It leaves the orientation of your pictures alone. For example, select ten pictures and lock two. With Rotation on, **Apply prompt** queues **eight separate requests**. Each includes the same two references and one of the eight remaining pictures. Each successful request saves one PNG.
+
+1. Choose **Combined Batch**. Select your reference pictures and close their padlocks. The circular arrow beside **Combined Batch** appears after you lock the first one.
+2. Select the arrow to turn on **Rotation**. Arrows replace the selection numbers. Leave the pictures you want to edit unlocked. Pick them individually or use **Select all** to add the remaining pictures in gallery order.
+3. Write one prompt for all targets. For example, “Use the colors of the first two images to repaint the last image. Keep its composition.” References go first in the order you selected them. The app queues targets in their own selection order. Each target is the last image in its request.
+4. Check the **paid request count** beside **Prompt**. Selecting, locking and turning on Rotation are local steps. Press **Ctrl+Enter** or select **Apply prompt** to send the batch. You need at least one unlocked target.
+5. When the queue accepts the batch, the targets clear. Rotation stays on and the references stay selected. Pick more targets and apply again immediately. A failed check before acceptance keeps your picks intact.
+
+![Rotation with two locked references, eight unlocked targets and an eight-request preview. Sunburst 2.6, Max quality, High complexity and Low moderation are selected.](docs/screenshots/rotation.png)
+
+Use **1 to 15 locked references** and as many targets as you need. Each request fits the 16-image limit. Select the arrow again to restore the numbers and combine everything in one edit. If more than 16 pictures are selected, the app keeps them and waits for you to reduce the selection or turn Rotation back on. Removing the last lock, clearing the selection or leaving Combined Batch turns Rotation off.
+
 ### Run a long queue
 
-- **Split Batch** has no fixed selection or queue length limit. The app accepts the whole group and automatically runs up to **three requests at a time** across all modes. You can add more edits while others run. One **Combined Batch** request can contain up to **16 images**. The app never splits it into separate paid edits.
+- **Split Batch** and **Rotation** have no fixed queue length limit. The app runs up to **three requests at a time** across all modes. You can add more edits while others run. With Rotation off, **Combined Batch** sends up to **16 images** in one request. The app never splits that request automatically.
 - Each entry keeps its own instructions, settings, source order and save folder. Leave the original files in place. The app checks that each file still matches the selected copy as it loads the pixels. A changed or missing source fails locally, and later entries continue.
 - **Stop pending** cancels all unsent requests, including pending retries. It leaves completed results alone. Already submitted requests still finish and may incur charges.
 - **Clear finished** removes saved, failed and stopped cards and their retry actions. It leaves files on disk, pending jobs and images waiting for a local save intact.
@@ -71,7 +86,7 @@ In **Combined Batch**, every selected thumbnail starts with an open padlock at t
 
 | Action | What happens | API charges |
 | --- | --- | --- |
-| **Retry** on a failed card | Adds that edit to the end of the queue. A combined edit repeats the original group. A split edit repeats just that picture. | One new request if sent |
+| **Retry** on a failed card | Adds that edit to the end of the queue. Rotation repeats only the failed target with its original references. Other edits repeat the original group or single picture. | One new request if sent |
 | **Retry failed (number)** | Adds all eligible failures to the end in their original order. The number shows how many new requests you are authorizing. | Up to the displayed number of requests |
 | **Retry save** | Saves an image already returned by OpenAI to the folder currently shown under **Save to**. | No new request |
 
@@ -126,7 +141,7 @@ The examples above are demo themes. Your library starts empty. Both versions kee
 | **Ctrl+O** | Choose or replace the source. |
 | **Ctrl+Shift+O** | Import a folder into Quick Edit. |
 | **Arrow keys**, **Home**, **End** | Move between focused gallery thumbnails. In a batch this moves focus without changing the selection. |
-| **Space** or **Enter** | Select the focused thumbnail or toggle its focused lock. Use **Tab** to reach the lock. |
+| **Space** or **Enter** | Select the focused thumbnail, toggle a lock or turn Rotation on or off. Use **Tab** to move between controls. |
 | **Ctrl+Shift+V** | Paste a copied image or file, even while typing a prompt. |
 | **Ctrl+V** | Paste text in the prompt or paste an image when focus is elsewhere in the editor. |
 | **Ctrl+Enter** | Apply the prompt to the selected image or batch. If the main button says **Retry save**, save the existing result locally. |

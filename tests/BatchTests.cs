@@ -170,6 +170,8 @@ internal static partial class Program
         Check(window.ApplyButton.IsEnabled && mock.Calls == 5, "Single image remains available");
         window.Close();
         await TestLockedGroups(Path.Combine(root, "reuse"), originals, mock.Inputs);
+        await RotationGallery(Path.Combine(root, "showcase"));
+        await TestRotation(Path.Combine(root, "rotation"));
         Console.WriteLine("Passed ordered Combined Batch, independent Split Batch, preflight, duplicate, capacity and responsive layout checks.");
     }
 
@@ -308,6 +310,302 @@ internal static partial class Program
         Check(window.Mode == BatchMode.Single && window.PickCount == 0 && !Locks().Any(), "No lock after folder import");
         window.Close();
         Console.WriteLine("Passed reusable Combined locks, unlock, cancellation, renumbering, independent groups and full combined retry.");
+    }
+
+    private static async Task RotationGallery(string root)
+    {
+        var output = Path.Combine(root, "Pictures", "JAM APImagen");
+        var local = new LocalProfile(Path.Combine(root, "profile"), "offline-gallery", output);
+        string scenes = Directory.CreateDirectory(Path.Combine(root, "scenes")).FullName;
+        foreach (int i in Enumerable.Range(0, 6))
+        {
+            var name = SampleArt.SceneNames[i];
+            File.WriteAllBytes(Path.Combine(scenes, name + ".png"), SampleArt.Series(i, false));
+            File.WriteAllBytes(Path.Combine(scenes, "Twilight " + name + ".png"), SampleArt.Series(i, true));
+        }
+        var mock = new BatchHandler();
+        var editor = new MainWindow(local, new ImageClient(mock))
+        {
+            ShowActivated = false, ShowInTaskbar = false, WindowDecorations = WindowDecorations.None,
+            WindowStartupLocation = WindowStartupLocation.Manual, Position = new PixelPoint(0, 0),
+            Width = 1420, Height = 986
+        };
+        editor.Show();
+        editor.Prompt.Text = "Use the palette of the first two reference images to repaint the last image. Keep its composition and lighting.";
+        await editor.ImportAsync(scenes);
+        await Settle(editor);
+        await Until(() => editor.ReadyTiles == 12);
+        static void Click(Control control) => control.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Click(editor.CombinedButton);
+        foreach (int i in new[] { 0, 1 })
+        {
+            await editor.SelectImageAsync(i);
+            Click(editor.Tiles.Children.OfType<ToggleButton>().Single(b =>
+                AutomationProperties.GetAutomationId(b) == $"LockImage{i}"));
+        }
+        Click(editor.RotationButton);
+        foreach (int i in Enumerable.Range(2, 8)) await editor.SelectImageAsync(i);
+        await Settle(editor);
+        Check(editor.Appearance.IsDark && editor.RotationButton.IsChecked == true && editor.ApplyButton.IsEnabled &&
+            editor.PickCount == 10 && editor.PromptHint.Text!.Contains("8 paid requests") &&
+            editor.Queue.Jobs.Count == 0 && mock.Calls == 0, "Rotation gallery preview");
+        Capture(editor, "rotation", output);
+
+        var sample = Path.Combine(root, "sample.json");
+        File.WriteAllText(sample, JsonSerializer.Serialize(
+            SampleTheme("harbor", "Harbor", true, "#121E2D", "#1D3045", "#29435A", "#7DD8EA", "#E9F7FB")));
+        editor.Appearance.Library.Import(sample);
+        editor.Appearance.Select("harbor");
+        editor.Width = 850;
+        editor.Height = 690;
+        await Settle(editor);
+        Check(editor.Appearance.Library.Current?.Id == "harbor" && editor.RotationButton.IsChecked == true &&
+            editor.RotationButton.Bounds.Right <= editor.BatchButtons.Bounds.Width + 1 &&
+            editor.BatchButtons.Bounds.Right <= editor.ModeRow.Bounds.Width + 1 &&
+            (Grid.GetRow(editor.FileActions) == 1 || editor.ModeRow.Bounds.Right <= editor.FileActions.Bounds.Left + 1) &&
+            editor.Viewport.Extent.Width <= editor.Viewport.Viewport.Width + 1, "Compact themed Rotation controls");
+        Capture(editor, "compact-rotation", output);
+        editor.Close();
+    }
+
+    private static async Task TestRotation(string root)
+    {
+        var input = Directory.CreateDirectory(Path.Combine(root, "tiles")).FullName;
+        var output = Path.Combine(root, ParentMarker, LeafMarker);
+        var local = new LocalProfile(Path.Combine(root, "profile"), "offline-rotation", output);
+        var mock = new RotationHandler();
+        string Source(int i) => Path.Combine(input, $"tile-{i:00}.png");
+        using var tile = new SkiaSharp.SKBitmap(16, 8);
+        for (int i = 0; i < 19; i++)
+        {
+            tile.Erase(new SkiaSharp.SKColor((byte)i, 45, 90));
+            using var png = tile.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+            File.WriteAllBytes(Source(i), png.ToArray());
+            using var prepared = ImageFiles.Load(Source(i));
+            mock.Inputs.Add(Convert.ToBase64String(prepared.Bytes), i);
+            mock.Results.Add(prepared.Bytes);
+        }
+        var window = new MainWindow(local, new ImageClient(mock))
+        {
+            ShowActivated = false, ShowInTaskbar = false, WindowDecorations = WindowDecorations.None,
+            WindowStartupLocation = WindowStartupLocation.Manual, Position = new PixelPoint(0, 0),
+            Width = 1260, Height = 986
+        };
+        var rotation = window.RotationButton;
+        var jobs = window.Queue.Jobs;
+        static void Click(Control button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        ToggleButton? FindLock(int i) => window.Tiles.Children.OfType<ToggleButton>().SingleOrDefault(b =>
+            b.IsVisible && AutomationProperties.GetAutomationId(b) == $"LockImage{i}");
+        void Lock(int i) => Click(FindLock(i)!);
+        void CheckBadges(bool arrows)
+        {
+            window.UpdateLayout();
+            var badges = window.Tiles.GetVisualDescendants().OfType<Border>()
+                .Where(b => b.Classes.Contains("order") && b.IsVisible).ToArray();
+            Check(badges.Length == Math.Min(10, window.VisibleTiles) && badges.Length >= 4 &&
+                badges.All(b => arrows ? b.Child is PathIcon { Data: not null } :
+                b.Child is TextBlock label && int.TryParse(label.Text, out _)), "Badge on every visible pick");
+        }
+        window.Show();
+        window.Prompt.Text = RotationHandler.Instruction;
+        await window.ImportAsync(input);
+        await Settle(window);
+        Click(window.CombinedButton);
+        await window.SelectImageAsync(0);
+        Check(!rotation.IsVisible, "No Rotation without locks");
+        Lock(0);
+        Check(rotation.IsVisible && rotation.IsChecked == false && rotation.Focusable &&
+            AutomationProperties.GetName(rotation)!.Contains("Rotation") && ToolTip.GetTip(rotation) != null,
+            "Rotation starts off with an accessible name and hint");
+        Click(rotation);
+        Check(!window.ApplyButton.IsEnabled, "References alone cannot submit");
+        await window.ApplyAsync();
+        Lock(0);
+        Check(!rotation.IsVisible && rotation.IsChecked == false, "Unlocking the last reference resets Rotation");
+        Lock(0);
+        Click(rotation);
+        await window.SelectImageAsync(0);
+        Check(!rotation.IsVisible && rotation.IsChecked == false, "Deselecting the last reference resets Rotation");
+        Click(window.ClearSelectionButton);
+
+        // Pick and lock in different orders. Targets and references each retain their own click order.
+        int[] targets = [6, 9, 2, 5, 1, 8, 7, 4];
+        foreach (int i in new[] { 6, 3, 9, 2, 0, 5, 1, 8, 7, 4 }) await window.SelectImageAsync(i);
+        Lock(0);
+        Lock(3);
+        Click(rotation);
+        CheckBadges(true);
+        Click(rotation);
+        CheckBadges(false);
+        Check(window.PromptHint.Text!.Contains("1 paid request"), "Off restores standard Combined");
+        Click(rotation);
+        window.Width = 888;
+        Click(window.AppearanceButton);
+        await Settle(window);
+        Check(!window.Appearance.IsDark && rotation.IsChecked == true && rotation.Bounds.Width > 0 &&
+            window.SplitButton.Bounds.Right <= window.CombinedButton.Bounds.Left &&
+            window.CombinedButton.Bounds.Right <= rotation.Bounds.Left &&
+            window.ModeRow.Bounds.Width <= window.SourceHeader.Bounds.Width + 1 &&
+            window.Viewport.Extent.Width <= window.Viewport.Viewport.Width + 1, "Narrow light header fits in order");
+        Click(window.AppearanceButton);
+        window.Width = 1260;
+        await Settle(window);
+        Check(window.PromptHint.Text!.Contains("8 paid requests") && window.PromptHint.Text.Contains("8 results") &&
+            window.ApplyButton.IsEnabled && mock.Requests.IsEmpty && jobs.Count == 0, "Eight planned edits, none sent");
+        var blocked = Path.Combine(root, "blocked");
+        File.WriteAllText(blocked, "fixture");
+        window.SetFolder(blocked);
+        await window.ApplyAsync();
+        Check(window.PickCount == 10 && rotation.IsChecked == true && jobs.Count == 0 && mock.Requests.IsEmpty,
+            "Preflight failure keeps the complete Rotation");
+        window.SetFolder(output);
+        var cancelled = window.ApplyAsync();
+        Click(window.StopButton);
+        await cancelled;
+        Check(window.PickCount == 10 && rotation.IsChecked == true && FindLock(3)?.IsChecked == true &&
+            FindLock(0)?.IsChecked == true && jobs.Count == 0 && mock.Requests.IsEmpty,
+            "Stop during Rotation checks preserves all targets and locks without sending");
+        var submit = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter, KeyModifiers = KeyModifiers.Control };
+        window.Prompt.RaiseEvent(submit);
+        window.Prompt.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.Enter });
+        await Until(() => mock.Requests.Count == 3);
+        Check(submit.Handled && jobs.Count == 8 && window.Queue.Queued == 5 && window.PickCount == 2 &&
+            FindLock(3)?.IsChecked == true && FindLock(0)?.IsChecked == true && rotation.IsChecked == true &&
+            !window.ApplyButton.IsEnabled, "Exactly eight jobs with two retained references");
+        await window.ApplyAsync();
+        await window.SelectImageAsync(6);
+        Check(!window.ApplyButton.IsEnabled && window.BatchProblem.IsVisible, "Pending targets cannot be duplicated");
+        await window.SelectImageAsync(6);
+        Lock(3);
+        await window.ApplyAsync();
+        Check(jobs.Count == 8 && !window.ApplyButton.IsEnabled && rotation.IsChecked == true,
+            "Unlocking a busy reference cannot slip it through as a new target");
+        Lock(3);
+        await window.SelectImageAsync(10);
+        var more = window.ApplyAsync();
+        await Until(() => jobs.Count == 9);
+        Check(window.Queue.Active == 3 && window.Queue.Queued == 6 && mock.Requests.Count == 3 &&
+            window.PickCount == 2, "New Rotation reuses busy references without duplicate submissions");
+        window.Prompt.Text = "Use a warmer palette.";
+        window.Quality.SelectedIndex = 0;
+        window.SetFolder(Path.Combine(root, "alternate"));
+        Check(!window.ApplyButton.IsEnabled, "Changing settings cannot submit the references alone");
+        mock.Release.SetResult();
+        await more;
+        await Until(() => !window.Queue.Busy);
+        Check(mock.Requests.Count == 9 && jobs[1].CanRetry && jobs[4].CanRetry && window.Queue.RetryCount == 2,
+            "Only the rejected groups are eligible for manual retry");
+        await window.RetryEditAsync(jobs[1]);
+        await window.RetryFailedAsync();
+        int[] expected = [.. targets, 10, 9, 1];
+        Check(jobs.Count == expected.Length && jobs[^2].RetryOf == jobs[1].Number && jobs[^1].RetryOf == jobs[4].Number &&
+            mock.Requests.All(group => group is [3, 0, _]) &&
+            mock.Requests.Select(group => group[^1]).Order().SequenceEqual(expected.Order()),
+            "Actual ordered request bodies, one per target including specific retries");
+        for (int i = 0; i < expected.Length; i++)
+        {
+            int target = expected[i];
+            Check(jobs[i].Identities.SequenceEqual(new[] { Source(3), Source(0), Source(target) }) &&
+                (i is 1 or 4 ? jobs[i].IsFailed : jobs[i].IsSaved && Path.GetDirectoryName(jobs[i].File) == output &&
+                    File.ReadAllBytes(jobs[i].File!).SequenceEqual(mock.Results[target])), "Queue and save association");
+        }
+
+        Click(window.ClearButton);
+        window.Prompt.Text = RotationHandler.Instruction;
+        window.Quality.SelectedIndex = 5;
+        window.SetFolder(output);
+        Click(window.SelectAllButton);
+        await Until(() => window.PickCount == 19 && window.ApplyButton.IsEnabled);
+        Click(rotation);
+        await window.ApplyAsync();
+        Check(window.PickCount == 19 && !window.ApplyButton.IsEnabled && jobs.Count == 0, "Off keeps oversized picks intact");
+        Click(rotation);
+        Check(window.PromptHint.Text!.Contains("17 paid requests"), "Limit applies to each group");
+        await window.ApplyAsync();
+        Check(jobs.Count == 17 && jobs.All(job => job.IsSaved) && mock.Requests.Count == 28 &&
+            mock.Requests.Skip(11).All(group => group is [3, 0, _]) &&
+            mock.Requests.Skip(11).Select(group => group[^1]).Order().SequenceEqual(Enumerable.Range(0, 19).Except([3, 0])),
+            "All seventeen targets sent");
+        Click(window.ClearButton);
+        Click(window.SelectAllButton);
+        await Until(() => window.PickCount == 19 && window.ApplyButton.IsEnabled);
+        Check(mock.Requests.Count == 28, "Select all after acceptance works without changing settings or submitting");
+        mock.Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stopping = window.ApplyAsync();
+        await Until(() => mock.Requests.Count == 31);
+        Click(window.StopButton);
+        Check(window.Queue.Stopped == 14 && window.PickCount == 2 && rotation.IsChecked == true,
+            "Stop pending protects active Rotation groups and references");
+        mock.Release.SetResult();
+        await stopping;
+        Check(jobs.Count == 17 && jobs.Count(j => j.IsSaved) == 3 && window.Queue.RetryCount == 0 &&
+            mock.Requests.Count == 31, "Stopped targets never sent or retried");
+        Click(window.ClearButton);
+        Click(window.ClearSelectionButton);
+        Check(!rotation.IsVisible && rotation.IsChecked == false, "Clear resets Rotation");
+        for (int i = 0; i < 16; i++)
+        {
+            await window.SelectImageAsync(i);
+            if (FindLock(i) == null)
+            {
+                window.GalleryScroll.Offset += new Vector(0, window.GalleryScroll.Viewport.Height);
+                await Until(() => FindLock(i) != null);
+            }
+            Lock(i);
+            if (i == 0) Click(rotation);
+        }
+        await window.SelectImageAsync(16);
+        await window.ApplyAsync();
+        Check(window.PickCount == 17 && !window.ApplyButton.IsEnabled && window.BatchProblem.Text!.Contains("15") &&
+            jobs.Count == 0, "Sixteen references plus a target blocked intact");
+        Lock(15);
+        await window.SelectImageAsync(16);
+        await window.ApplyAsync();
+        Check(jobs.Count == 1 && jobs[0].IsSaved && mock.Requests.Count == 32 &&
+            mock.Requests.Last().SequenceEqual(Enumerable.Range(0, 16)), "Fifteen references and one target accepted");
+        Click(window.SplitButton);
+        Check(!rotation.IsVisible && rotation.IsChecked == false && window.PickCount == 15, "Split clears Rotation");
+        Click(window.CombinedButton);
+        window.GalleryScroll.Offset = default;
+        await Until(() => FindLock(0) != null);
+        Lock(0);
+        Click(rotation);
+        await window.ImportAsync(input);
+        Check(!rotation.IsVisible && rotation.IsChecked == false && window.Mode == BatchMode.Single &&
+            window.PickCount == 0 && mock.Requests.Count == 32, "Folder import resets Rotation without sending");
+        window.Close();
+        Console.WriteLine("Passed Rotation order, badges, overlap, retries, oversized selections and per-request limits.");
+    }
+
+    private sealed class RotationHandler : HttpMessageHandler
+    {
+        public const string Instruction = "Use the colors of the references in the last image.";
+        public readonly Dictionary<string, int> Inputs = [];
+        public readonly List<byte[]> Results = [];
+        public readonly ConcurrentQueue<int[]> Requests = new();
+        public TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly ConcurrentDictionary<int, byte> rejected = new();
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            using var json = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+            var body = json.RootElement;
+            string Field(string name) => body.GetProperty(name).GetString()!;
+            var group = body.GetProperty("images").EnumerateArray().Select(item =>
+                Inputs[item.GetProperty("image_url").GetString()!.Split(',')[1]]).ToArray();
+            Check(body.EnumerateObject().Count() == 9 && Field("prompt") == Instruction &&
+                new EditOptions(Field("model"), Field("quality"), Field("complexity"), Field("moderation")) == EditOptions.Default &&
+                !body.GetProperty("store").GetBoolean() && body.GetProperty("n").GetInt32() == 1 &&
+                HasNoDestination(body.GetRawText()), "Private frozen Rotation request");
+            Requests.Enqueue(group);
+            await Release.Task.WaitAsync(token);
+            int target = group[^1];
+            if (target is 9 or 1 && rejected.TryAdd(target, 0)) return new(HttpStatusCode.BadRequest);
+            return new(HttpStatusCode.OK)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(new { data = new[] { new { b64_json = Results[target] } } }))
+            };
+        }
     }
 
     private sealed class LockHandler(Dictionary<string, int> inputs) : HttpMessageHandler

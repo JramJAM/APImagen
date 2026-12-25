@@ -13,12 +13,14 @@ from urllib.parse import quote
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from privacy import (BATCH_IMAGES, BATCH_REVISION, IMAGES, LEGACY_IMAGES, LEGACY_REVISIONS,
-                     QUICK_EDIT_IMAGES, QUICK_EDIT_REVISION, approved_images, manifest_paths)
+                     QUEUE_IMAGES, QUEUE_REVISION, QUICK_EDIT_IMAGES, QUICK_EDIT_REVISION,
+                     approved_images, manifest_paths)
 
 MANIFEST = "packaging/publication.sha256"
 PRIVATE_NAME = "synthetic-private-filename"
 PRIVATE_DATA = b"synthetic-private-contents"
 QUEUE_FILES = ("queue.json", "JAM APImagen/locks.dat", "src/jobs.json",
+               "rotation.json", "JAM APImagen/rotation.dat", "docs/screenshots/rotation.json",
                f".cache/{PRIVATE_NAME}.png", "docs/screenshots/selection.json",
                "assets/unsaved-response.bin")
 
@@ -32,18 +34,22 @@ class ImageApprovalTests(unittest.TestCase):
         self.assertEqual(len(LEGACY_REVISIONS), 2)
         self.assertEqual(QUICK_EDIT_REVISION, "a1aa9e3e7f3f11eb9dad0c3555671ea17bf1ebd4")
         self.assertEqual(BATCH_REVISION, "dcbeee496878471143986270dbf16b12dd94feb8")
+        self.assertEqual(QUEUE_REVISION, "36a1c78e69dffd3931a423c158a7a2e7e52d0a03")
         self.assertEqual(len(BATCH_IMAGES), 6)
-        self.assertEqual(BATCH_IMAGES.keys() | {"docs/screenshots/queue.png"}, IMAGES.keys())
-        self.assertEqual(len(IMAGES), 7)
+        self.assertEqual(BATCH_IMAGES.keys() | {"docs/screenshots/queue.png"}, QUEUE_IMAGES.keys())
+        self.assertEqual(QUEUE_IMAGES.keys() | {"docs/screenshots/rotation.png"}, IMAGES.keys())
+        self.assertEqual(len(IMAGES), 8)
         self.assertIn("docs/screenshots/themes.png", IMAGES)
+        current = (None, "f" * 40, "HEAD", QUICK_EDIT_REVISION[:7], BATCH_REVISION[:7], QUEUE_REVISION[:7])
         for revisions, images in ((LEGACY_REVISIONS, LEGACY_IMAGES),
                                   ((QUICK_EDIT_REVISION,), QUICK_EDIT_IMAGES),
                                   ((BATCH_REVISION,), BATCH_IMAGES),
-                                  ((None, "f" * 40, "HEAD", QUICK_EDIT_REVISION[:7], BATCH_REVISION[:7]), IMAGES)):
+                                  ((QUEUE_REVISION,), QUEUE_IMAGES),
+                                  (current, IMAGES)):
             for revision in revisions:
                 self.assertIs(approved_images(revision), images)
                 self.assertEqual(manifest_paths(self.manifest(images), revision=revision), images)
-                for other in (LEGACY_IMAGES, QUICK_EDIT_IMAGES, BATCH_IMAGES, IMAGES):
+                for other in (LEGACY_IMAGES, QUICK_EDIT_IMAGES, BATCH_IMAGES, QUEUE_IMAGES, IMAGES):
                     if images == other:
                         continue
                     with self.assertRaises(ValueError):
@@ -212,7 +218,8 @@ class PublicationTests(unittest.TestCase):
     def test_guard_reads_staged_blobs_even_after_worktree_is_restored(self):
         for name in ("docs/screenshots/workspace.png", "docs/screenshots/saved-edit.png",
                      "docs/screenshots/quick-edit.png", "docs/screenshots/themes.png",
-                     "docs/screenshots/queue.png", "src/Program.cs", "README.md"):
+                     "docs/screenshots/queue.png", "docs/screenshots/rotation.png",
+                     "src/Program.cs", "README.md"):
             with self.subTest(name=name):
                 path = self.repo / name
                 original = path.read_bytes()

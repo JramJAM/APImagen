@@ -9,12 +9,14 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import build
 from portable import write_archive
-from privacy import BATCH_REVISION, LEGACY_REVISIONS, QUICK_EDIT_REVISION
+from privacy import BATCH_REVISION, LEGACY_REVISIONS, QUEUE_REVISION, QUICK_EDIT_REVISION
 
 REVIEWED = "e" * 40
 QUICK_EDIT = "app/docs/screenshots/quick-edit.png"
 THEMES = "app/docs/screenshots/themes.png"
 QUEUE = "app/docs/screenshots/queue.png"
+ROTATION = "app/docs/screenshots/rotation.png"
+ADDED_IMAGES = (QUICK_EDIT, THEMES, QUEUE, ROTATION)
 
 
 class BuildPrivacyTests(unittest.TestCase):
@@ -56,7 +58,7 @@ class BuildPrivacyTests(unittest.TestCase):
         for platform in ("windows", "linux"):
             publish = self.publish(platform)
             for name in ("settings.dat", "source.png", "private.dll", "user.resx", "secret.cs", "stale.jpg",
-                         "appearance.dat", "themes.json"):
+                         "appearance.dat", "themes.json", "rotation.dat"):
                 extra = publish / name
                 self.private(extra)
                 dest = self.root / "output"
@@ -94,7 +96,7 @@ class BuildPrivacyTests(unittest.TestCase):
                 build.verify(platform, self.source, paths, REVIEWED)
             manual.write_bytes(self.source["README.md"])
             for name in ("app/credential.dat", "app/preferences.dat", "app/docs/screenshots/extra.png",
-                         "app/appearance.dat", "app/themes.json",
+                         "app/appearance.dat", "app/themes.json", "app/rotation.json",
                          "app/input.jpeg", "app/private-edit.png", "prompt.txt"):
                 extra = output / name
                 self.private(extra)
@@ -118,9 +120,11 @@ class BuildPrivacyTests(unittest.TestCase):
         fresh = publish.parent / "clean"
         package = publish.parent / "archive"
         legacy = dict(self.source)
-        for name in (QUICK_EDIT, THEMES, QUEUE):
+        for name in ADDED_IMAGES:
             if name not in build.support(platform, old):
                 del legacy[name.removeprefix("app/")]
+            else:
+                legacy[name.removeprefix("app/")] = b"legacy screenshot"
         legacy["README.md"] = b"legacy offline manual"
         legacy["docs/screenshots/workspace.png"] = b"legacy workspace"
         files = build.assemble(platform, legacy, publish, fresh, old)
@@ -129,9 +133,11 @@ class BuildPrivacyTests(unittest.TestCase):
         build.verify(platform, legacy, paths, old)
         prior = build.check_existing(paths)
         expected = set() if old in LEGACY_REVISIONS else {QUICK_EDIT}
-        if old == BATCH_REVISION:
+        if old in (BATCH_REVISION, QUEUE_REVISION):
             expected.add(THEMES)
-        self.assertEqual(prior["files"].keys() & {QUICK_EDIT, THEMES, QUEUE}, expected)
+        if old == QUEUE_REVISION:
+            expected.add(QUEUE)
+        self.assertEqual(prior["files"].keys() & set(ADDED_IMAGES), expected)
         fresh = publish.parent / "upgrade"
         files = build.assemble(platform, self.source, publish, fresh)
         write_archive(platform, fresh, package, files)
@@ -149,12 +155,16 @@ class BuildPrivacyTests(unittest.TestCase):
         for platform in ("windows", "linux"):
             self.check_upgrade(platform, BATCH_REVISION)
 
+    def test_upgrade_five_screenshot_distributions(self):
+        for platform in ("windows", "linux"):
+            self.check_upgrade(platform, QUEUE_REVISION)
+
     def check_upgrade(self, platform, old):
         with self.subTest(platform=platform, old=old):
             legacy, args = self.prepare_upgrade(platform, old)
             _, paths, fresh, package, files, revision, source, prior = args
             output, archive, receipt = paths
-            addition = output / (QUEUE if old == BATCH_REVISION else THEMES)
+            addition = output / {QUEUE_REVISION: ROTATION, BATCH_REVISION: QUEUE}.get(old, THEMES)
             backup = receipt.read_bytes(), build.digest(archive)
             with patch.object(build, "snapshot", return_value=legacy):
                 empty = output / "app" / "synthetic-private-destination"
@@ -202,7 +212,7 @@ class BuildPrivacyTests(unittest.TestCase):
             with patch.object(build, "snapshot", return_value=legacy) as read:
                 build.install(*args)
                 read.assert_called_once_with(old)
-            for name in (THEMES, QUICK_EDIT, QUEUE):
+            for name in ADDED_IMAGES:
                 self.assertEqual((output / name).read_bytes(), source[name.removeprefix("app/")])
             build.verify(platform, self.source, paths, revision)
 
@@ -211,6 +221,9 @@ class BuildPrivacyTests(unittest.TestCase):
 
     def test_unrecognized_receipt_cannot_gain_queue_screenshot(self):
         self.check_unrecognized_receipt(BATCH_REVISION)
+
+    def test_unrecognized_receipt_cannot_gain_rotation_screenshot(self):
+        self.check_unrecognized_receipt(QUEUE_REVISION)
 
     def check_unrecognized_receipt(self, old):
         for platform in ("windows", "linux"):
@@ -221,9 +234,8 @@ class BuildPrivacyTests(unittest.TestCase):
             forged = build.check_existing(paths)
             with self.assertRaises(ValueError):
                 build.install(*args[:-1], forged)
-            if old == QUICK_EDIT_REVISION:
-                self.assertFalse((paths[0] / THEMES).exists())
-            self.assertFalse((paths[0] / QUEUE).exists())
+            for name in ADDED_IMAGES:
+                self.assertEqual((paths[0] / name).exists(), name in forged["files"])
 
     def test_competing_write_during_existing_file_swap_survives(self):
         old, fresh = self.root / "old", self.root / "fresh"

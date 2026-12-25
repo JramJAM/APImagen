@@ -40,10 +40,20 @@ BATCH_IMAGES = {
     "docs/screenshots/themes.png": "5f192aa24f0022fd2df97fcc80177e069f1a7b17a6653d69984ccf0b8672b29f",
     "docs/screenshots/workspace.png": "47506e3dc5686af69831c3d1c110387d8fdc1992a3e789fdbe982f4517ff01d5",
 }
-IMAGES = {
+QUEUE_REVISION = "36a1c78e69dffd3931a423c158a7a2e7e52d0a03"
+QUEUE_IMAGES = {
     **ICONS,
     "docs/screenshots/queue.png": "f103b78a8222dc9c4e7879234b7be9ec74df1b6823a864c527da94d5404f960f",
     "docs/screenshots/quick-edit.png": "b83324f0e9d6906f96115899d05aac2007f56386320914b43e576d762201f0f2",
+    "docs/screenshots/saved-edit.png": "9724eb5d277c859eb5cecbc8206de780644212c64130acfb9aad18f04c13a766",
+    "docs/screenshots/themes.png": "5f192aa24f0022fd2df97fcc80177e069f1a7b17a6653d69984ccf0b8672b29f",
+    "docs/screenshots/workspace.png": "47506e3dc5686af69831c3d1c110387d8fdc1992a3e789fdbe982f4517ff01d5",
+}
+IMAGES = {
+    **ICONS,
+    "docs/screenshots/queue.png": "410744c2691124139b9ab3d450307e2d4e2ad6f434d3fe444049019ec0815232",
+    "docs/screenshots/quick-edit.png": "50e7135aadd0ffd55e4470dd39a88eb9e5938db4b95b329e6ca55480dd04d09e",
+    "docs/screenshots/rotation.png": "ee9febd6061fa0e192ebe4f1e003899f1ab0906f82f7d3b6815e9cc4f8d0dad4",
     "docs/screenshots/saved-edit.png": "9724eb5d277c859eb5cecbc8206de780644212c64130acfb9aad18f04c13a766",
     "docs/screenshots/themes.png": "5f192aa24f0022fd2df97fcc80177e069f1a7b17a6653d69984ccf0b8672b29f",
     "docs/screenshots/workspace.png": "47506e3dc5686af69831c3d1c110387d8fdc1992a3e789fdbe982f4517ff01d5",
@@ -109,6 +119,8 @@ def approved_images(revision: str | None) -> dict[str, str]:
         return QUICK_EDIT_IMAGES
     if revision == BATCH_REVISION:
         return BATCH_IMAGES
+    if revision == QUEUE_REVISION:
+        return QUEUE_IMAGES
     return IMAGES
 
 

@@ -15,6 +15,12 @@
     <Style Selector="ToggleButton.batch:checked">
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
+    <Style Selector="ToggleButton#RotationButton">
+      <Setter Property="Padding" Value="8,6" />
+    </Style>
+    <Style Selector="StackPanel.tight ToggleButton.batch">
+      <Setter Property="Padding" Value="5,6" />
+    </Style>
     <Style Selector="ListBox#JobList ListBoxItem">
       <Setter Property="Padding" Value="0" />
       <Setter Property="Margin" Value="0" />
@@ -98,15 +104,22 @@
                 <RowDefinition Height="Auto" />
               </Grid.RowDefinitions>
               <Grid x:Name="SourceHeader" Margin="14,11,12,11" RowDefinitions="Auto,Auto" SizeChanged="HeaderResized">
-                <StackPanel x:Name="ModeRow" Orientation="Horizontal" HorizontalAlignment="Left" SizeChanged="HeaderResized">
-                  <TextBlock x:Name="SourceHeading" Text="Source" FontWeight="SemiBold" FontSize="17" VerticalAlignment="Center" />
-                  <StackPanel x:Name="BatchButtons" IsVisible="False" Orientation="Horizontal" Margin="12,0,0,0" Spacing="6">
-                    <ToggleButton x:Name="CombinedButton" Classes="batch" Content="Combined Batch" Click="CombinedClick"
-                                  ToolTip.Tip="Use the selected images together in one request for one result" />
+                <WrapPanel x:Name="ModeRow" Orientation="Horizontal" HorizontalAlignment="Left" SizeChanged="HeaderResized">
+                  <TextBlock x:Name="SourceHeading" Text="Source" FontWeight="SemiBold" FontSize="17" VerticalAlignment="Center" Margin="0,0,10,0" />
+                  <StackPanel x:Name="BatchButtons" IsVisible="False" Orientation="Horizontal" Spacing="6">
                     <ToggleButton x:Name="SplitButton" Classes="batch" Content="Split Batch" Click="SplitClick"
                                   ToolTip.Tip="Send a separate edit request for each selected image" />
+                    <ToggleButton x:Name="CombinedButton" Classes="batch" Content="Combined Batch" Click="CombinedClick"
+                                  ToolTip.Tip="Use the selected images together in one request for one result" />
+                    <ToggleButton x:Name="RotationButton" Classes="batch" IsVisible="False" Click="RotationClick"
+                                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                  AutomationProperties.Name="Rotation"
+                                  AutomationProperties.HelpText="Use all locked images as references in a separate edit for each unlocked selection."
+                                  ToolTip.Tip="Rotation • Pair all locked references with each unlocked image in a separate edit">
+                      <PathIcon Data="{StaticResource RotationIcon}" Width="18" Height="18" Margin="0" />
+                    </ToggleButton>
                   </StackPanel>
-                </StackPanel>
+                </WrapPanel>
                 <StackPanel x:Name="FileActions" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
                   <Button x:Name="PasteButton" Click="PasteClick" AutomationProperties.Name="Paste"
                           ToolTip.Tip="Paste a copied image or file (Ctrl+Shift+V)">
@@ -148,7 +161,7 @@
                 <Button DockPanel.Dock="Right" Content="Single edit" x:Name="SingleButton" Click="SingleClick" ToolTip.Tip="Return to choosing one image at a time" />
                 <Button DockPanel.Dock="Right" Content="Clear" x:Name="ClearSelectionButton" Click="ClearSelectionClick" Margin="6,0" ToolTip.Tip="Clear this selection" />
                 <Button DockPanel.Dock="Right" x:Name="SelectAllButton" Content="Select all" Click="SelectAllClick" ToolTip.Tip="Select every image in the gallery without sending any edits" />
-                <TextBlock x:Name="SelectionInfo" Classes="secondary" TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="SelectionInfo" Classes="secondary" TextWrapping="Wrap" />
               </DockPanel>
             </Grid>
           </Border>
@@ -206,9 +219,10 @@
               </DockPanel>
               <Grid Grid.Row="1" Background="{DynamicResource CanvasFill}">
                 <StackPanel x:Name="EmptyJobs" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8">
-                  <PathIcon Data="{StaticResource EditIcon}" Width="32" Height="32" Margin="0,0,0,6" HorizontalAlignment="Center" />
-                  <TextBlock Text="Choose a thumbnail to begin" FontSize="16" HorizontalAlignment="Center" />
-                  <TextBlock x:Name="GalleryHint" Text="Apply the prompt to one image at a time." Classes="secondary" HorizontalAlignment="Center" />
+                  <PathIcon x:Name="GalleryIcon" Data="{StaticResource EditIcon}" Width="32" Height="32" Margin="0,0,0,6" HorizontalAlignment="Center" />
+                  <TextBlock x:Name="GalleryTitle" Text="Choose a thumbnail to begin" FontSize="16" HorizontalAlignment="Center" />
+                  <TextBlock x:Name="GalleryHint" Text="Apply the prompt to one image at a time." Classes="secondary" HorizontalAlignment="Center"
+                             Margin="12,0" TextAlignment="Center" TextWrapping="Wrap" />
                 </StackPanel>
                 <ListBox x:Name="JobList" Margin="10,3,8,10" Background="Transparent" BorderThickness="0"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"

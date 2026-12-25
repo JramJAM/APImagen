@@ -7,6 +7,8 @@ using Avalonia.Media.Imaging;
 namespace APImagen;
 
 internal enum EditState { Queued, Checking, Editing, Saving, Saved, Failed, Unsaved, Stopped }
+internal enum BatchPlan { Split, Combined, Rotation }
+internal readonly record struct BatchSource(SourceStamp Source, bool Locked, bool Carried);
 
 // A retry can reproduce the failed edit with the current credential. Nothing in
 // this record refers to the authenticated work group, a lock or a live control.
@@ -218,29 +220,36 @@ internal sealed class EditQueue(ImageClient client) : IDisposable
         return (job, group.Done);
     }
 
-    public Task SubmitBatch((SourceStamp Source, bool Reusable)[] inputs, bool combined, Preferences settings, string key)
+    public Task SubmitBatch(BatchSource[] inputs, BatchPlan plan, Preferences settings, string key)
     {
+        bool combined = plan == BatchPlan.Combined;
+        bool rotation = plan == BatchPlan.Rotation;
+        // Partition the frozen pick order once. A previously retained but now
+        // unlocked image is a target and has the same busy guard as a Split edit.
+        SourceStamp[] references = rotation ? inputs.Where(p => p.Locked).Select(p => p.Source).ToArray() : [];
+        var targets = rotation ? inputs.Where(p => !p.Locked).ToArray() : inputs;
         if (inputs.Length == 0 || combined && inputs.Length > ImageClient.MaxImages ||
+            rotation && (references.Length is 0 or >= ImageClient.MaxImages || targets.Length == 0) ||
             inputs.Select(p => p.Source.Path).Distinct(Comparison).Count() != inputs.Length)
             throw new EditException("Check the number and order of the selected images.");
-        if (inputs.Any(p => !(combined && p.Reusable) && !CanSubmit(p.Source.Path)))
+        if (targets.Any(p => !(combined && (p.Locked || p.Carried)) && !CanSubmit(p.Source.Path)))
             throw new EditException("No edits sent. A selected image is busy or just finished. Check Results before submitting it again.");
 
-        int count = combined ? 1 : inputs.Length;
+        int count = combined ? 1 : targets.Length;
         var group = new Group(count, settings, key);
         var cards = new EditJob[count];
         for (int i = 0; i < count; i++)
         {
-            SourceStamp[] sources = combined ? inputs.Select(p => p.Source).ToArray() : [inputs[i].Source];
+            SourceStamp[] sources = combined ? inputs.Select(p => p.Source).ToArray() : [.. references, targets[i].Source];
             string[] ids = sources.Select(s => s.Path).ToArray();
-            string label = combined ? $"Combined - {ids.Length} image{(ids.Length == 1 ? "" : "s")}" : Path.GetFileName(ids[0]);
+            string label = combined ? $"Combined - {ids.Length} image{(ids.Length == 1 ? "" : "s")}" : Path.GetFileName(ids[^1]);
             var job = new EditJob(++sequence, label, ids, sources[^1])
             {
-                Caption = combined && ids.Length > 1
+                Caption = rotation ? $"Rotation  ·  {label}" : combined && ids.Length > 1
                     ? $"Combined  ·  {Path.GetFileNameWithoutExtension(ids[0])} + {Path.GetFileNameWithoutExtension(ids[^1])}" +
                         (ids.Length > 2 ? $" + {ids.Length - 2} more" : "")
                     : label,
-                Description = combined
+                Description = combined || rotation
                     ? string.Join(Environment.NewLine, ids.Select((id, n) => $"{n + 1}. {Path.GetFileName(id)}"))
                     : label
             };

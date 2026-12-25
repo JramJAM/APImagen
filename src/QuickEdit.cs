@@ -28,6 +28,11 @@ public partial class MainWindow
             FontSize = 13, FontWeight = FontWeight.Bold, HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
         };
+        public readonly PathIcon RotationMark = new()
+        {
+            Data = (Geometry)Application.Current!.Resources["RotationIcon"]!,
+            Width = 16, Height = 16, Margin = default, HorizontalAlignment = HorizontalAlignment.Center
+        };
         public readonly Border Order = new()
         {
             MinWidth = 28, Height = 28, Padding = new Thickness(4, 0), Margin = new Thickness(4),
