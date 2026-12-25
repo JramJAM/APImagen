@@ -64,7 +64,7 @@
           <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <DockPanel Margin="0,0,0,16" LastChildFill="False">
-          <Image Source="/APImagen.png" Width="38" Height="38" Margin="0,0,11,0" RenderOptions.BitmapInterpolationMode="HighQuality" />
+          <Image x:Name="AppLogo" Source="/APImagen.png" Width="38" Height="38" Margin="0,0,11,0" RenderOptions.BitmapInterpolationMode="HighQuality" />
           <TextBlock Text="JAM APImagen" FontSize="23" FontWeight="SemiBold" VerticalAlignment="Center" />
           <Button x:Name="AppearanceButton" Click="AppearanceClick" Margin="18,0,0,0" Padding="9,6"
                   AutomationProperties.Name="Switch light or dark mode">
@@ -345,7 +345,6 @@
         </StackPanel>
         <Border Grid.Row="4" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Divider}" Padding="0,12,0,0" Margin="0,18,0,0">
           <DockPanel>
-            <Button x:Name="LicenseButton" DockPanel.Dock="Right" Click="LicenseClick" Content="License" Margin="8,0,0,0" />
             <Button x:Name="FolderButton" DockPanel.Dock="Right" Click="FolderClick" Content="Open folder" />
             <Button x:Name="ChooseButton" DockPanel.Dock="Right" Click="ChooseClick" Margin="12,0,8,0" Content="Change…" AutomationProperties.Name="Change save folder" />
             <PathIcon Data="{StaticResource FolderIcon}" />

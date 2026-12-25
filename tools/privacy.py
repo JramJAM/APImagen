@@ -49,7 +49,8 @@ QUEUE_IMAGES = {
     "docs/screenshots/themes.png": "5f192aa24f0022fd2df97fcc80177e069f1a7b17a6653d69984ccf0b8672b29f",
     "docs/screenshots/workspace.png": "47506e3dc5686af69831c3d1c110387d8fdc1992a3e789fdbe982f4517ff01d5",
 }
-IMAGES = {
+ROTATION_REVISION = "a207037e316b27532f52f968deb285e3ab96c5db"
+ROTATION_IMAGES = {
     **ICONS,
     "docs/screenshots/queue.png": "410744c2691124139b9ab3d450307e2d4e2ad6f434d3fe444049019ec0815232",
     "docs/screenshots/quick-edit.png": "50e7135aadd0ffd55e4470dd39a88eb9e5938db4b95b329e6ca55480dd04d09e",
@@ -57,6 +58,15 @@ IMAGES = {
     "docs/screenshots/saved-edit.png": "9724eb5d277c859eb5cecbc8206de780644212c64130acfb9aad18f04c13a766",
     "docs/screenshots/themes.png": "5f192aa24f0022fd2df97fcc80177e069f1a7b17a6653d69984ccf0b8672b29f",
     "docs/screenshots/workspace.png": "47506e3dc5686af69831c3d1c110387d8fdc1992a3e789fdbe982f4517ff01d5",
+}
+IMAGES = {
+    **ICONS,
+    "docs/screenshots/queue.png": "97821fe6dc7e02d8d6cac0912e94c593765e15530f4b1af6e62bd418162c1a51",
+    "docs/screenshots/quick-edit.png": "1be9d16a9ea613c00f7ba672065dbe76b4079c29a1fede62858868353047f455",
+    "docs/screenshots/rotation.png": "072b47a583f6a59efb083f88aeef3e3958d4f83ba94adc4c5c948691409b07b9",
+    "docs/screenshots/saved-edit.png": "e3bec81fd6c36e1fa16a40fbb660568e734b8b0dd31c35e0f4eb7de6c98d1e76",
+    "docs/screenshots/themes.png": "5f192aa24f0022fd2df97fcc80177e069f1a7b17a6653d69984ccf0b8672b29f",
+    "docs/screenshots/workspace.png": "3c4306c7f85838fef86766b9d6ed4503b5eb4b1e8251638475c6f751f52c998e",
 }
 TEXT = re.compile(
     r"(?:\.gitignore|\.gitattributes|\.githooks/(?:pre-commit|pre-push|commit-msg|privacy)"
@@ -121,6 +131,8 @@ def approved_images(revision: str | None) -> dict[str, str]:
         return BATCH_IMAGES
     if revision == QUEUE_REVISION:
         return QUEUE_IMAGES
+    if revision == ROTATION_REVISION:
+        return ROTATION_IMAGES
     return IMAGES
 
 

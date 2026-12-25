@@ -6,10 +6,12 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
+using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace APImagen;
 
@@ -17,6 +19,7 @@ internal static partial class Program
 {
     private static string? captureFolder;
     private static bool isolatedClipboard;
+    private static bool native;
     private const string ParentMarker = "fixture-parent-7c12";
     private const string LeafMarker = "fixture-leaf-5f80";
 
@@ -26,6 +29,7 @@ internal static partial class Program
         var builder = AppBuilder.Configure<App>();
         if (args.Contains("--native") && OperatingSystem.IsLinux())
         {
+            native = true;
             builder.UsePlatformDetect();
             isolatedClipboard = args.Contains("--isolated-clipboard");
             args = args.Where(arg => arg is not ("--native" or "--isolated-clipboard")).ToArray();
@@ -69,6 +73,7 @@ internal static partial class Program
             Console.WriteLine("Passed image preparation and local save tests.");
             TestProfile(Path.Combine(sandbox.FullName, "profile"));
             Console.WriteLine("Passed local profile and credential tests.");
+            await TestLicense(Path.Combine(sandbox.FullName, "terms"));
             await TestEditor(sandbox.FullName);
             Console.WriteLine("Passed offline editor workflow and layout tests.");
             await TestQuickEdit(Path.Combine(sandbox.FullName, "quick"));
@@ -145,6 +150,112 @@ internal static partial class Program
         }
     }
 
+    private static async Task TestLicense(string root)
+    {
+        Directory.CreateDirectory(root);
+        var local = new LocalProfile(Path.Combine(root, "profile"), null, root);
+        var mock = new MockEdit(SampleArt.Landscape(true));
+        var editor = new MainWindow(local, new ImageClient(mock)) { ShowActivated = false, ShowInTaskbar = false };
+        editor.Show();
+        await Settle(editor);
+        Check(editor.GetVisualDescendants().OfType<Button>().All(b => !Equals(b.Content, "License")) &&
+            editor.FolderButton.Bounds.Right >= editor.FolderButton.GetVisualParent()!.Bounds.Width - 1,
+            "Footer ends with Open folder");
+        void Dismiss()
+        {
+            var terms = editor.OwnedWindows.OfType<LicenseWindow>().Single();
+            Check(terms.IsVisible && terms.Terms.IsReadOnly && terms.Terms.Text!.Contains("Copyright 2026 JramJAM") &&
+                terms.Terms.Text.Contains("Software: JAM APImagen") && terms.Terms.Text.Contains("Commons Clause"),
+                "Original bundled license");
+            terms.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "Close"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(!editor.OwnedWindows.Any(), "Dismiss license");
+        }
+        editor.Prompt.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.LeftShift,
+            KeyModifiers = KeyModifiers.Shift });
+        editor.Prompt.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.LeftShift });
+        Check(!editor.OwnedWindows.Any(), "Shift alone leaves the editor unchanged");
+        if (native)
+        {
+            new LicenseWindow().Show(editor);
+            Dismiss();
+        }
+        else
+        {
+            var sample = Path.Combine(root, "sample.json");
+            File.WriteAllText(sample, JsonSerializer.Serialize(
+                SampleTheme("harbor", "Harbor", true, "#121E2D", "#1D3045", "#29435A", "#7DD8EA", "#E9F7FB")));
+            editor.Appearance.Library.Import(sample);
+            const RawInputModifiers shift = RawInputModifiers.Shift;
+            void Click(Point where, RawInputModifiers modifiers, MouseButton button = MouseButton.Left)
+            {
+                editor.MouseMove(where, modifiers);
+                editor.MouseDown(where, button, modifiers);
+                editor.MouseUp(where, button, modifiers);
+            }
+            foreach (var (theme, scale, width) in new[] { ("dark", 1.0, 1136), ("light", 1.25, 850), ("harbor", 1.5, 888) })
+            {
+                editor.Appearance.Select(theme);
+                editor.SetRenderScaling(scale);
+                editor.Width = width;
+                await Settle(editor);
+                Check(editor.RenderScaling == scale, "Scaled test window");
+                var logo = editor.AppLogo.TranslatePoint(default, editor)!.Value;
+                var below = logo + new Point(19, editor.AppLogo.Bounds.Height + 8);
+                var margin = new Point(logo.X / 2, 12);
+                byte[] Corner()
+                {
+                    editor.UpdateLayout();
+                    using var bitmap = new RenderTargetBitmap(PixelSize.FromSize(new Size(72, 74), scale),
+                        new Vector(96 * scale, 96 * scale));
+                    bitmap.Render(editor);
+                    using var stream = new MemoryStream();
+                    bitmap.Save(stream, PngBitmapEncoderOptions.Default);
+                    return stream.ToArray();
+                }
+                editor.MouseMove(new Point(96, 62), RawInputModifiers.None);
+                var rest = Corner();
+                editor.MouseMove(below, shift);
+                Check(rest.SequenceEqual(Corner()), "Unchanged pixels on hover");
+                editor.MouseDown(below, MouseButton.Left, shift);
+                Check(rest.SequenceEqual(Corner()) && !editor.OwnedWindows.Any(), "Unchanged pixels on press");
+                editor.MouseUp(below, MouseButton.Left, shift);
+                Dismiss();
+                Click(below, RawInputModifiers.None);
+                Click(below, shift | RawInputModifiers.Control);
+                Click(below, shift | RawInputModifiers.Alt);
+                Click(below, shift, MouseButton.Right);
+                Click(below, shift, MouseButton.Middle);
+                Click(margin, shift);
+                Click(logo + new Point(19, 19), shift);
+                foreach (var delta in new[] { new Point(5, 0), new Point(-5, 0), new Point(0, 5), new Point(0, -5) })
+                    Click(below + delta, shift);
+                editor.MouseDown(below, MouseButton.Left, RawInputModifiers.None);
+                editor.MouseUp(below, MouseButton.Left, shift);
+                editor.MouseDown(below, MouseButton.Left, shift);
+                editor.MouseUp(below, MouseButton.Left, RawInputModifiers.None);
+                editor.MouseDown(below, MouseButton.Left, shift);
+                editor.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.LeftShift });
+                editor.MouseUp(below, MouseButton.Left, shift);
+                editor.MouseDown(margin, MouseButton.Left, shift);
+                editor.MouseUp(below, MouseButton.Left, shift);
+                editor.MouseDown(below, MouseButton.Left, shift);
+                editor.MouseUp(margin, MouseButton.Left, shift);
+                editor.MouseDown(below, MouseButton.Left, shift);
+                editor.MouseMove(margin, shift | RawInputModifiers.LeftMouseButton);
+                editor.MouseUp(below, MouseButton.Left, shift);
+                Check(!editor.OwnedWindows.Any(), "Reject other modifiers, buttons, nearby positions and drags");
+                bool dark = editor.Appearance.IsDark;
+                Click(editor.AppearanceButton.TranslatePoint(new Point(14, 12), editor)!.Value, RawInputModifiers.None);
+                Check(editor.Appearance.IsDark != dark && !editor.OwnedWindows.Any(), "Adjacent appearance control");
+            }
+            Console.WriteLine("Passed license pointer, hover and press pixel checks at three scales and themes.");
+        }
+        Check(mock.Calls == 0, "License stays offline");
+        editor.Close();
+        Console.WriteLine("Passed license terms, dismissal and footer checks.");
+    }
+
     private static async Task TestEditor(string root)
     {
         Application.Current!.RequestedThemeVariant = ThemeVariant.Dark;
@@ -161,11 +272,6 @@ internal static partial class Program
             Width = 1136, Height = 816
         };
         editor.Show();
-        var terms = new LicenseWindow();
-        terms.Show(editor);
-        Check(terms.Terms.Text!.Contains("Copyright 2026 JramJAM") &&
-            terms.Terms.Text.Contains("Software: JAM APImagen") && terms.Terms.Text.Contains("Commons Clause"), "Bundled license");
-        terms.Close();
         var keys = new KeyWindow(profile);
         keys.Show(editor);
         Check(keys.Remember.IsVisible == OperatingSystem.IsWindows() && keys.Secret.PasswordChar != default

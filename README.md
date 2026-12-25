@@ -172,7 +172,7 @@ This repository currently provides source code. A GitHub source ZIP needs to be 
 - **Connection lost or edit timed out** — Check [API usage](https://platform.openai.com/usage) before submitting again. OpenAI may have processed the request. The app does not automatically resubmit it.
 - **Linux cannot show a file** — Check that your desktop has a file manager. If selecting the file is unsupported, the app tries to open its folder. The result name and folder also appear in the editor.
 
-Choose **License** in the app to read the terms. Bundled components retain their [third-party licenses](THIRD-PARTY-NOTICES.txt).
+Bundled components retain their [third-party licenses](THIRD-PARTY-NOTICES.txt).
 
 ---
 

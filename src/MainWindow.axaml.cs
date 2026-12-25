@@ -33,6 +33,8 @@ public partial class MainWindow : Window
     private bool confirmedClose;
     private bool confirming;
     private bool enterDown;
+    private IPointer? licensePointer;
+    private bool licenseCancelled;
 
     public MainWindow() : this(LocalProfile.Current(), new ImageClient()) { }
 
@@ -58,7 +60,15 @@ public partial class MainWindow : Window
         DragDrop.AddDragOverHandler(this, DragOverWindow);
         DragDrop.AddDropHandler(this, DropOnWindow);
         AddHandler(KeyDownEvent, Shortcut, RoutingStrategies.Tunnel);
-        AddHandler(KeyUpEvent, (_, e) => { if (e.Key == Key.Enter) enterDown = false; }, RoutingStrategies.Tunnel);
+        AddHandler(PointerPressedEvent, LicensePressed, RoutingStrategies.Tunnel);
+        AddHandler(PointerMovedEvent, LicenseMoved, RoutingStrategies.Tunnel);
+        AddHandler(PointerReleasedEvent, LicenseReleased, RoutingStrategies.Tunnel);
+        AddHandler(KeyUpEvent, (_, e) =>
+        {
+            if (e.Key == Key.Enter) enterDown = false;
+            if (licensePointer != null && e.Key is Key.LeftShift or Key.RightShift) licenseCancelled = true;
+        }, RoutingStrategies.Tunnel);
+        PointerCaptureLost += (_, e) => { if (e.Source == this) licensePointer = null; };
         Deactivated += (_, _) => enterDown = false;
         if (Screens.Primary is { } screen)
         {
@@ -246,8 +256,43 @@ public partial class MainWindow : Window
 
     private async void KeyClick(object? sender, RoutedEventArgs e) => await ManageKeyAsync();
 
-    private async void LicenseClick(object? sender, RoutedEventArgs e) =>
-        await new LicenseWindow().ShowDialog(this);
+    // Use only empty client space. No overlay, visual states or extra tab stop.
+    private bool InLicenseArea(PointerEventArgs e)
+    {
+        if (e.KeyModifiers != KeyModifiers.Shift ||
+            AppLogo.TranslatePoint(new Point(AppLogo.Bounds.Width / 2, AppLogo.Bounds.Height), this) is not { } bottom ||
+            SourceBorder.TranslatePoint(default, this) is not { } panel) return false;
+        var point = e.GetPosition(this);
+        double left = bottom.X - 4, top = (bottom.Y + panel.Y) / 2 - 4;
+        return point.X >= left && point.X < left + 8 && point.Y >= top && point.Y < top + 8;
+    }
+
+    private void LicensePressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.Pointer.Type != PointerType.Mouse || !e.Pointer.IsPrimary ||
+            e.GetCurrentPoint(this).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed ||
+            !InLicenseArea(e)) return;
+        e.Pointer.Capture(this);
+        licensePointer = e.Pointer;
+        licenseCancelled = false;
+        e.Handled = true;
+    }
+
+    private void LicenseMoved(object? sender, PointerEventArgs e)
+    {
+        if (e.Pointer == licensePointer && !InLicenseArea(e)) licenseCancelled = true;
+    }
+
+    private async void LicenseReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (licensePointer != e.Pointer) return;
+        licensePointer = null;
+        e.Pointer.Capture(null);
+        e.Handled = true;
+        if (!licenseCancelled && e.InitialPressMouseButton == MouseButton.Left && InLicenseArea(e) &&
+            !OwnedWindows.OfType<LicenseWindow>().Any())
+            await new LicenseWindow().ShowDialog(this);
+    }
 
     private async Task ManageKeyAsync()
     {
@@ -565,6 +610,7 @@ public partial class MainWindow : Window
 
     private async void Shortcut(object? sender, KeyEventArgs e)
     {
+        if (licensePointer != null && e.KeyModifiers != KeyModifiers.Shift) licenseCancelled = true;
         if (e.KeyModifiers == KeyModifiers.Control && e.Key == Key.Enter)
         {
             e.Handled = true;
