@@ -7,6 +7,20 @@
     DragDrop.AllowDrop="True"
     Closing="HandleClosing" Closed="HandleClosed">
   <Window.Styles>
+    <Style Selector="ToggleButton.batch">
+      <Setter Property="Padding" Value="10,6" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="ToggleButton.batch:checked">
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Border.order">
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SystemControlHighlightAccentBrush}" />
+      <Setter Property="BorderThickness" Value="2" />
+    </Style>
     <Style Selector="TextBlock.success">
       <Setter Property="Foreground" Value="{DynamicResource Success}" />
     </Style>
@@ -40,7 +54,15 @@
         <DockPanel Margin="0,0,0,16" LastChildFill="False">
           <Image Source="/APImagen.png" Width="38" Height="38" Margin="0,0,11,0" RenderOptions.BitmapInterpolationMode="HighQuality" />
           <TextBlock Text="JAM APImagen" FontSize="23" FontWeight="SemiBold" VerticalAlignment="Center" />
-          <Button x:Name="ImportButton" Click="ImportClick" Margin="22,0,0,0"
+          <Button x:Name="AppearanceButton" Click="AppearanceClick" Margin="18,0,0,0" Padding="9,6"
+                  AutomationProperties.Name="Switch light or dark mode">
+            <PathIcon x:Name="AppearanceIcon" Data="{StaticResource MoonIcon}" Width="18" Height="18" Margin="0" />
+          </Button>
+          <Button x:Name="PaletteButton" Click="PaletteClick" Margin="7,0,0,0" Padding="9,6"
+                  ToolTip.Tip="Color themes and System Default" AutomationProperties.Name="Color themes">
+            <PathIcon Data="{StaticResource PaletteIcon}" Width="18" Height="18" Margin="0" />
+          </Button>
+          <Button x:Name="ImportButton" Click="ImportClick" Margin="12,0,0,0"
                   ToolTip.Tip="Quick Edit • Browse the images in one folder (Ctrl+Shift+O)">
             <StackPanel Orientation="Horizontal">
               <PathIcon Data="{StaticResource FolderIcon}" />
@@ -69,23 +91,33 @@
                 <RowDefinition />
                 <RowDefinition Height="Auto" />
               </Grid.RowDefinitions>
-              <DockPanel Margin="16,11,12,11" LastChildFill="False">
-                <TextBlock x:Name="SourceHeading" Text="Source" FontWeight="SemiBold" FontSize="17" VerticalAlignment="Center" />
-                <Button x:Name="BrowseButton" Click="BrowseClick" DockPanel.Dock="Right"
-                        ToolTip.Tip="Open or replace the source image (Ctrl+O)">
-                  <StackPanel Orientation="Horizontal">
-                    <PathIcon Data="{StaticResource FolderIcon}" />
-                    <TextBlock Text="Browse" />
+              <Grid x:Name="SourceHeader" Margin="14,11,12,11" RowDefinitions="Auto,Auto" SizeChanged="HeaderResized">
+                <StackPanel x:Name="ModeRow" Orientation="Horizontal" HorizontalAlignment="Left" SizeChanged="HeaderResized">
+                  <TextBlock x:Name="SourceHeading" Text="Source" FontWeight="SemiBold" FontSize="17" VerticalAlignment="Center" />
+                  <StackPanel x:Name="BatchButtons" IsVisible="False" Orientation="Horizontal" Margin="12,0,0,0" Spacing="6">
+                    <ToggleButton x:Name="CombinedButton" Classes="batch" Content="Combined Batch" Click="CombinedClick"
+                                  ToolTip.Tip="Use the selected images together in one request for one result" />
+                    <ToggleButton x:Name="SplitButton" Classes="batch" Content="Split Batch" Click="SplitClick"
+                                  ToolTip.Tip="Send a separate edit request for each selected image" />
                   </StackPanel>
-                </Button>
-                <Button x:Name="PasteButton" Click="PasteClick" DockPanel.Dock="Right" Margin="0,0,8,0"
-                        ToolTip.Tip="Paste a copied image or file (Ctrl+Shift+V)">
-                  <StackPanel Orientation="Horizontal">
-                    <PathIcon Data="{StaticResource PasteIcon}" />
-                    <TextBlock Text="Paste" />
-                  </StackPanel>
-                </Button>
-              </DockPanel>
+                </StackPanel>
+                <StackPanel x:Name="FileActions" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                  <Button x:Name="PasteButton" Click="PasteClick" AutomationProperties.Name="Paste"
+                          ToolTip.Tip="Paste a copied image or file (Ctrl+Shift+V)">
+                    <StackPanel Orientation="Horizontal">
+                      <PathIcon x:Name="PasteIconView" Data="{StaticResource PasteIcon}" />
+                      <TextBlock x:Name="PasteCaption" Text="Paste" />
+                    </StackPanel>
+                  </Button>
+                  <Button x:Name="BrowseButton" Click="BrowseClick" AutomationProperties.Name="Browse"
+                          ToolTip.Tip="Open or replace the source image (Ctrl+O)">
+                    <StackPanel Orientation="Horizontal">
+                      <PathIcon x:Name="BrowseIconView" Data="{StaticResource FolderIcon}" />
+                      <TextBlock x:Name="BrowseCaption" Text="Browse" />
+                    </StackPanel>
+                  </Button>
+                </StackPanel>
+              </Grid>
               <Grid x:Name="SourceCanvas" Grid.Row="1" Background="{DynamicResource CanvasFill}"
                     PointerReleased="SourceReleased" Cursor="Hand" ToolTip.Tip="Click to choose another source">
                 <Image x:Name="SourcePreview" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" AutomationProperties.Name="Source image" />
@@ -101,10 +133,15 @@
                             ScrollChanged="GalleryScrolled" SizeChanged="GalleryResized">
                 <Canvas x:Name="Tiles" Margin="5,5,12,5" />
               </ScrollViewer>
-              <DockPanel Grid.Row="2" Margin="14,0" MinHeight="46">
+              <DockPanel Grid.Row="2" x:Name="SourceFooter" Margin="14,0" MinHeight="46">
                 <TextBlock x:Name="ImageCount" DockPanel.Dock="Right" Classes="secondary" Margin="12,0,0,0" />
                 <TextBlock x:Name="Dimensions" DockPanel.Dock="Right" Classes="secondary" Margin="10,0,0,0" />
                 <TextBlock x:Name="SourceName" Classes="secondary" Text="PNG, JPEG or WebP" />
+              </DockPanel>
+              <DockPanel Grid.Row="2" x:Name="BatchFooter" Margin="12,0" MinHeight="46" IsVisible="False">
+                <Button DockPanel.Dock="Right" Content="Single edit" x:Name="SingleButton" Click="SingleClick" ToolTip.Tip="Return to choosing one image at a time" />
+                <Button DockPanel.Dock="Right" Content="Clear" x:Name="ClearSelectionButton" Click="ClearSelectionClick" Margin="6,0" ToolTip.Tip="Clear this selection" />
+                <TextBlock x:Name="SelectionInfo" Classes="secondary" />
               </DockPanel>
             </Grid>
           </Border>
@@ -164,7 +201,7 @@
                 <StackPanel x:Name="EmptyJobs" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8">
                   <PathIcon Data="{StaticResource EditIcon}" Width="32" Height="32" Margin="0,0,0,6" HorizontalAlignment="Center" />
                   <TextBlock Text="Choose a thumbnail to begin" FontSize="16" HorizontalAlignment="Center" />
-                  <TextBlock Text="Apply the prompt to one image at a time." Classes="secondary" HorizontalAlignment="Center" />
+                  <TextBlock x:Name="GalleryHint" Text="Apply the prompt to one image at a time." Classes="secondary" HorizontalAlignment="Center" />
                 </StackPanel>
                 <ScrollViewer x:Name="ResultScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                   <ItemsControl x:Name="JobList" Margin="10,3,12,10">
@@ -180,7 +217,7 @@
                               </Grid>
                             </Border>
                             <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="12,0,6,0" Spacing="4">
-                              <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+                              <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Description}" />
                               <StackPanel Orientation="Horizontal" Spacing="8">
                                 <PathIcon Data="{StaticResource CheckIcon}" IsVisible="{Binding IsSaved}" Foreground="{DynamicResource Success}" Width="13" Height="13" Margin="0" />
                                 <TextBlock Text="{Binding Status}" FontSize="13" Classes.success="{Binding IsSaved}" Classes.warning="{Binding HasError}" />
@@ -222,7 +259,7 @@
           <DockPanel Margin="0,0,0,8">
             <TextBlock x:Name="CharacterCount" Classes="secondary" DockPanel.Dock="Right" />
             <TextBlock Text="Prompt" FontSize="16" FontWeight="SemiBold" />
-            <TextBlock Classes="secondary" Text="Kept when you replace the source" Margin="12,0,0,0" />
+            <TextBlock x:Name="PromptHint" Classes="secondary" Text="Kept when you replace the source" Margin="12,0,0,0" />
           </DockPanel>
           <Grid Grid.Row="1">
             <TextBox x:Name="Prompt" AcceptsReturn="True" TextWrapping="Wrap" ScrollViewer.VerticalScrollBarVisibility="Auto"
@@ -263,8 +300,10 @@
             </Button>
           </Grid>
         </Grid>
-        <TextBlock Grid.Row="3" x:Name="Notice" IsVisible="False" Margin="0,12,0,0"
-                   Foreground="{DynamicResource Warning}" TextWrapping="Wrap" />
+        <StackPanel Grid.Row="3">
+          <TextBlock x:Name="BatchProblem" IsVisible="False" Margin="0,10,0,0" Foreground="{DynamicResource Warning}" TextWrapping="Wrap" />
+          <TextBlock x:Name="Notice" IsVisible="False" Margin="0,10,0,0" Foreground="{DynamicResource Warning}" TextWrapping="Wrap" />
+        </StackPanel>
         <Border Grid.Row="4" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Divider}" Padding="0,12,0,0" Margin="0,18,0,0">
           <DockPanel>
             <Button x:Name="LicenseButton" DockPanel.Dock="Right" Click="LicenseClick" Content="License" Margin="8,0,0,0" />

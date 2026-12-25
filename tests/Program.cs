@@ -72,6 +72,8 @@ internal static partial class Program
             await TestEditor(sandbox.FullName);
             Console.WriteLine("Passed offline editor workflow and layout tests.");
             await TestQuickEdit(Path.Combine(sandbox.FullName, "quick"));
+            await TestBatches(Path.Combine(sandbox.FullName, "batches"));
+            await TestThemes(Path.Combine(sandbox.FullName, "themes"));
         }
         finally { sandbox.Delete(recursive: true); }
     }
@@ -295,8 +297,16 @@ internal static partial class Program
         Check(editor.Model.SelectedIndex == 1 && editor.Quality.SelectedIndex == 5 &&
             editor.Complexity.SelectedIndex == 2 && editor.Moderation.SelectedIndex == 1,
             "Expected Sunburst 2.6, Max, High and Low before capturing");
-        using var target = new RenderTargetBitmap(new PixelSize((int)editor.Bounds.Width, (int)editor.Bounds.Height));
-        target.Render(editor);
+        CaptureWindow(editor, name);
+    }
+
+    private static void CaptureThemePicker(Window picker) => CaptureWindow(picker, "themes");
+
+    private static void CaptureWindow(Window window, string name)
+    {
+        if (captureFolder == null) return;
+        using var target = new RenderTargetBitmap(new PixelSize((int)window.Bounds.Width, (int)window.Bounds.Height));
+        target.Render(window);
         using var output = new FileStream(Path.Combine(captureFolder, name + ".png"), FileMode.CreateNew);
         target.Save(output, PngBitmapEncoderOptions.Default);
     }

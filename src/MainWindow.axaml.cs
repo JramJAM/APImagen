@@ -16,6 +16,8 @@ public partial class MainWindow : Window
 {
     private readonly ImageClient client;
     private readonly LocalProfile profile;
+    private readonly Appearance appearance;
+    internal Appearance Appearance => appearance;
     private readonly EditQueue queue;
     internal EditQueue Queue => queue;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
@@ -40,6 +42,8 @@ public partial class MainWindow : Window
         this.client = client;
         queue = new EditQueue(client);
         InitializeComponent();
+        appearance = new Appearance(profile.ProfileDirectory);
+        appearance.Changed += RefreshAppearance;
         JobList.ItemsSource = queue.Jobs;
         queue.Changed += JobChanged;
         if (OperatingSystem.IsWindows())
@@ -47,11 +51,10 @@ public partial class MainWindow : Window
             PropertyChanged += (_, args) =>
             {
                 if (args.Property != ActualTransparencyLevelProperty) return;
-                if (ActualTransparencyLevel == WindowTransparencyLevel.Mica) Background = Brushes.Transparent;
-                else ClearValue(BackgroundProperty);
+                UpdateBackground();
             };
-            TransparencyLevelHint = [WindowTransparencyLevel.Mica, WindowTransparencyLevel.None];
         }
+        RefreshAppearance();
         DragDrop.AddDragOverHandler(this, DragOverWindow);
         DragDrop.AddDropHandler(this, DropOnWindow);
         AddHandler(KeyDownEvent, Shortcut, RoutingStrategies.Tunnel);
@@ -84,6 +87,32 @@ public partial class MainWindow : Window
         initialized = true;
         UpdateControls();
     }
+
+    private void UpdateBackground()
+    {
+        if (appearance.UseMica && ActualTransparencyLevel == WindowTransparencyLevel.Mica) Background = Brushes.Transparent;
+        else ClearValue(BackgroundProperty);
+    }
+
+    private void RefreshAppearance()
+    {
+        AppearanceIcon.Data = (Geometry?)this.FindResource(appearance.IsDark ? "MoonIcon" : "SunIcon");
+        AppearanceButton.IsEnabled = !appearance.HighContrast;
+        string label = appearance.HighContrast ? "High contrast is active" :
+            appearance.IsDark ? "Dark mode · Switch to light" : "Light mode · Switch to dark";
+        ToolTip.SetTip(AppearanceButton, label);
+        AutomationProperties.SetName(AppearanceButton, label);
+        if (OperatingSystem.IsWindows())
+        {
+            TransparencyLevelHint = appearance.UseMica
+                ? [WindowTransparencyLevel.Mica, WindowTransparencyLevel.None] : [WindowTransparencyLevel.None];
+            UpdateBackground();
+        }
+        if (appearance.Warning is { Length: > 0 } warning) Warn(warning);
+    }
+
+    private void AppearanceClick(object? sender, RoutedEventArgs e) => appearance.Toggle();
+    private async void PaletteClick(object? sender, RoutedEventArgs e) => await appearance.ShowPickerAsync(this);
 
     private static void Configure(ComboBox box, string[] values, string selected)
     {
@@ -149,6 +178,12 @@ public partial class MainWindow : Window
         JobCount.Text = total == 0 ? "" : $"{total}  ·  {active} active  ·  {queued} queued";
         Summary.Text = total == 0 ? "Up to 3 edits at once" : $"{saved} saved" +
             (issues > 0 ? $"  ·  {issues} need attention" : "") + (queue.Full ? "  ·  Queue full" : "");
+        if (source != null && source.Bytes.LongLength > queue.AvailableBytes && !retry)
+        {
+            ApplyButton.IsEnabled = false;
+            ApplyLabel.Text = "Queue full";
+        }
+        UpdateBatchControls(count);
     }
 
     private void PromptChanged(object? sender, TextChangedEventArgs e) => UpdateControls();
@@ -341,6 +376,11 @@ public partial class MainWindow : Window
 
     internal async Task ApplyAsync()
     {
+        if (batchMode != BatchMode.Single)
+        {
+            await ApplyBatchAsync();
+            return;
+        }
         if (!CanReplace || source == null) return;
         if (!InGallery && current?.NeedsSave == true)
         {
@@ -501,7 +541,7 @@ public partial class MainWindow : Window
             confirming = true;
             bool discard = await ConfirmClose("Some results are only in memory. Closing discards them. Keep working to retry saving without paying for another edit.");
             confirming = false;
-            if (!discard) return;
+            if (!discard) { UpdateControls(); return; }
         }
         var settings = CurrentPreferences();
         try
@@ -514,7 +554,7 @@ public partial class MainWindow : Window
             confirming = true;
             bool discard = await ConfirmClose("Could not save your settings. Any unsaved changes will be lost.");
             confirming = false;
-            if (!discard) return;
+            if (!discard) { UpdateControls(); return; }
         }
         if (e.Cancel)
         {
@@ -553,6 +593,8 @@ public partial class MainWindow : Window
         ClearSource();
         JobList.ItemsSource = null;
         queue.Dispose();
+        appearance.Changed -= RefreshAppearance;
+        appearance.Dispose();
         client.Dispose();
     }
 }

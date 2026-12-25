@@ -8,12 +8,14 @@ namespace APImagen;
 internal enum EditState { Queued, Checking, Editing, Saving, Saved, Failed, Unsaved }
 
 // Only the visible session keeps this history. Never serialize jobs or include their fields in logs.
-internal sealed class EditJob(int number, string name, string identity, Bitmap thumbnail) : INotifyPropertyChanged, IDisposable
+internal sealed class EditJob(int number, string name, string[] identities, Bitmap thumbnail, long inputBytes) : INotifyPropertyChanged, IDisposable
 {
     private readonly Stopwatch clock = Stopwatch.StartNew();
     public int Number { get; } = number;
     public string Name { get; } = name;
-    internal string Identity { get; } = identity;
+    internal string[] Identities { get; } = identities;
+    internal long InputBytes { get; set; } = inputBytes;
+    public string Description { get; init; } = name;
     internal byte[]? UnsavedPng { get; set; }
     internal string? File { get; set; }
     internal Bitmap? LargePreview { get; set; }
@@ -82,17 +84,20 @@ internal sealed class EditQueue(ImageClient client) : IDisposable
 {
     internal const int Parallelism = 3;
     internal const int Capacity = 12;
+    internal const long InputBudget = 256L * 1024 * 1024;
     private readonly SemaphoreSlim slots = new(Parallelism);
     private int sequence;
     public ObservableCollection<EditJob> Jobs { get; } = [];
     public event Action<EditJob>? Changed;
     public bool Busy => Jobs.Any(j => j.IsBusy);
     public bool HasUnsaved => Jobs.Any(j => j.NeedsSave);
-    public bool Full => Jobs.Count(j => j.IsBusy || j.NeedsSave) >= Capacity;
-    private static readonly StringComparison Comparison = OperatingSystem.IsWindows()
-        ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+    public int Available => Capacity - Jobs.Count(j => j.IsBusy || j.NeedsSave);
+    public bool Full => Available <= 0;
+    public long AvailableBytes => InputBudget - Jobs.Sum(j => j.InputBytes);
+    private static readonly StringComparer Comparison = OperatingSystem.IsWindows()
+        ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
-    public EditJob? Latest(string id) => Jobs.LastOrDefault(j => j.Identity.Equals(id, Comparison));
+    public EditJob? Latest(string id) => Jobs.LastOrDefault(j => j.Identities.Contains(id, Comparison));
     public bool CanSubmit(string id)
     {
         var previous = Latest(id);
@@ -102,21 +107,69 @@ internal sealed class EditQueue(ImageClient client) : IDisposable
 
     public EditJob Add(SourceImage source, string id, bool large)
     {
-        if (!CanSubmit(id)) throw new InvalidOperationException();
-        var job = new EditJob(++sequence, source.Name, id, ImageFiles.Thumbnail(source.Preview, 208)) { WantLarge = large };
+        if (!CanSubmit(id) || source.Bytes.LongLength > AvailableBytes) throw new InvalidOperationException();
+        var job = new EditJob(++sequence, source.Name, [id], ImageFiles.Thumbnail(source.Preview, 208),
+            source.Bytes.LongLength) { WantLarge = large };
         Jobs.Add(job);
         return job;
+    }
+
+    // Prepare every card and validate every payload before admitting any job. This runs
+    // synchronously on the UI thread so two submissions cannot claim the same capacity.
+    internal List<(EditJob Job, ImageInput[] Images)> AdmitBatch(
+        IReadOnlyList<(string Id, SourceImage Source)> picks, bool combined)
+    {
+        int count = combined ? 1 : picks.Count;
+        if (picks.Count is < 1 or > ImageClient.MaxImages || count > Available ||
+            picks.Sum(p => p.Source.Bytes.LongLength) > AvailableBytes ||
+            picks.Select(p => p.Id).Distinct(Comparison).Count() != picks.Count)
+            throw new InvalidOperationException();
+        if (picks.Any(p => !CanSubmit(p.Id)))
+            throw new EditException("No edits sent. A selected image is busy or just finished. Check Results before submitting it again.");
+
+        var admitted = new List<(EditJob Job, ImageInput[] Images)>(count);
+        try
+        {
+            for (int i = 0; i < count; i++)
+            {
+                var group = combined ? picks : new[] { picks[i] };
+                var images = group.Select(p => new ImageInput(p.Source.Bytes, p.Source.MimeType)).ToArray();
+                ImageClient.ValidateImages(images);
+                var first = group[0].Source;
+                string label = combined ? $"Combined - {picks.Count} image{(picks.Count == 1 ? "" : "s")}" : first.Name;
+                var job = new EditJob(sequence + i + 1, label, group.Select(p => p.Id).ToArray(),
+                    ImageFiles.Thumbnail(first.Preview, 208), images.Sum(image => image.Bytes.LongLength))
+                {
+                    Description = combined
+                        ? string.Join(Environment.NewLine, group.Select((p, n) => $"{n + 1}. {p.Source.Name}"))
+                        : first.Name
+                };
+                admitted.Add((job, images));
+            }
+        }
+        catch
+        {
+            foreach (var entry in admitted) entry.Job.Dispose();
+            throw;
+        }
+        sequence += admitted.Count;
+        foreach (var entry in admitted) Jobs.Add(entry.Job);
+        return admitted;
     }
 
     private void SetState(EditJob job, EditState state, string problem = "")
     {
         job.State = state;
+        if (!job.IsBusy) job.InputBytes = 0;
         job.Problem = problem;
         job.Notify();
         Changed?.Invoke(job);
     }
 
-    public async Task RunAsync(EditJob job, byte[] bytes, string mimeType, Preferences settings, string key)
+    public Task RunAsync(EditJob job, byte[] bytes, string mimeType, Preferences settings, string key) =>
+        RunAsync(job, [new ImageInput(bytes, mimeType)], settings, key);
+
+    public async Task RunAsync(EditJob job, IReadOnlyList<ImageInput> images, Preferences settings, string key)
     {
         SetState(job, EditState.Queued);
         await slots.WaitAsync();
@@ -127,7 +180,7 @@ internal sealed class EditQueue(ImageClient client) : IDisposable
             await Task.Run(() => ImageFiles.CheckDirectory(directory));
             job.Submitted = true;
             SetState(job, EditState.Editing);
-            var png = await client.EditAsync(key, settings.Prompt, settings.Options, bytes, mimeType, CancellationToken.None);
+            var png = await client.EditAsync(key, settings.Prompt, settings.Options, images, CancellationToken.None);
             job.UnsavedPng = png;
             SetState(job, EditState.Saving);
             // A malformed preview must never prevent saving the original API response.

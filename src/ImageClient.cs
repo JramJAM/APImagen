@@ -1,8 +1,9 @@
 using System.IO;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 
 namespace APImagen;
@@ -25,8 +26,16 @@ internal sealed record EditOptions(string Model, string Quality, string Complexi
 
 internal sealed class EditException(string message) : Exception(message) { }
 
+// Only prepared pixels and their format cross the request boundary.
+internal sealed record ImageInput(byte[] Bytes, string MimeType)
+{
+    public override string ToString() => "[private image]";
+}
+
 internal sealed class ImageClient : IDisposable
 {
+    public const int MaxImages = 16;
+    public const int MaxDataUrlChars = 20_971_520;
     private readonly HttpClient http;
 
     public ImageClient(HttpMessageHandler? handler = null)
@@ -45,16 +54,36 @@ internal sealed class ImageClient : IDisposable
     public static bool IsValidKey(string? key) =>
         !string.IsNullOrEmpty(key) && key.All(c => c is >= '!' and <= '~');
 
+    public static void ValidateImages(IReadOnlyList<ImageInput> images)
+    {
+        if (images.Count is < 1 or > MaxImages)
+            throw new EditException($"Choose between 1 and {MaxImages} images for one edit.");
+        foreach (var image in images)
+        {
+            if (image?.Bytes is not { Length: > 0 } || image.MimeType is not ("image/png" or "image/jpeg" or "image/webp"))
+                throw new EditException("Choose a PNG, JPEG or WebP image.");
+            int limit = (MaxDataUrlChars - DataPrefix(image).Length) / 4 * 3;
+            if (image.Bytes.Length > limit)
+                throw new EditException("A prepared image exceeds the API upload limit (about 15 MiB). Try a smaller image or a JPEG copy.");
+        }
+    }
+
+    private static string DataPrefix(ImageInput image) => $"data:{image.MimeType};base64,";
+
+    public Task<byte[]> EditAsync(string key, string prompt, EditOptions options,
+        byte[] source, string mimeType, CancellationToken token) =>
+        EditAsync(key, prompt, options, [new ImageInput(source, mimeType)], token);
+
     public async Task<byte[]> EditAsync(string key, string prompt, EditOptions options,
-        byte[] source, string mimeType, CancellationToken token)
+        IReadOnlyList<ImageInput> images, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (!IsValidKey(key))
             throw new EditException("Enter an OpenAI API key without spaces or line breaks.");
         if (string.IsNullOrWhiteSpace(prompt) || prompt.EnumerateRunes().Count() > 32000)
             throw new EditException("Enter an edit prompt of up to 32,000 characters.");
-        if (source.Length == 0 || mimeType is not ("image/png" or "image/jpeg" or "image/webp"))
-            throw new EditException("Choose a PNG, JPEG or WebP image.");
+        var inputs = images.ToArray();
+        ValidateImages(inputs);
         if (!EditOptions.Models.Contains(options.Model) || !EditOptions.Qualities.Contains(options.Quality)
             || !EditOptions.Complexities.Contains(options.Complexity) || !EditOptions.Moderations.Contains(options.Moderation))
             throw new EditException("Choose a supported model, quality, complexity and moderation level.");
@@ -63,18 +92,7 @@ internal sealed class ImageClient : IDisposable
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.openai.com/v1/images/edits");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
-        request.Content = JsonContent.Create(new
-        {
-            model = options.Model,
-            quality = options.Quality,
-            complexity = options.Complexity,
-            moderation = options.Moderation,
-            prompt,
-            images = new[] { new { image_url = $"data:{mimeType};base64,{Convert.ToBase64String(source)}" } },
-            store = false,
-            n = 1,
-            output_format = "png"
-        });
+        request.Content = new EditContent(inputs, prompt, options);
 
         // A lost response can still represent a billed edit. Never resubmit automatically
         // or surface response bodies, which can echo private request details.
@@ -88,7 +106,7 @@ internal sealed class ImageClient : IDisposable
                     400 or 422 => "OpenAI rejected this edit. Check the image, prompt and settings against the model's requirements and content rules.",
                     401 => "OpenAI rejected the API key. Check or replace it.",
                     403 or 404 => "Check your OpenAI project's model access, permissions and organization verification.",
-                    413 => "The upload was too large. Choose a smaller image.",
+                    413 => "The upload was too large. Choose fewer or smaller images.",
                     429 => "OpenAI reported a rate or quota limit. Check API billing and usage limits or try again later.",
                     var status => $"The edit failed (HTTP {status}). Check your API usage before trying again."
                 });
@@ -120,6 +138,71 @@ internal sealed class ImageClient : IDisposable
 
     private static ReadOnlySpan<byte> PngHeader =>
         [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82];
+
+    // Keep encoding memory bounded even when every selected image is near the URL limit.
+    private sealed class EditContent : HttpContent
+    {
+        private readonly ImageInput[] inputs;
+        private readonly string prompt;
+        private readonly EditOptions options;
+
+        public EditContent(ImageInput[] inputs, string prompt, EditOptions options)
+        {
+            this.inputs = inputs;
+            this.prompt = prompt;
+            this.options = options;
+            Headers.ContentType = new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+            SerializeToStreamAsync(stream, context, CancellationToken.None);
+
+        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken token)
+        {
+            // This is a standalone JSON body. Keep base64 '+' characters unescaped.
+            await using var json = new Utf8JsonWriter(stream, new JsonWriterOptions
+            {
+                Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+            });
+            json.WriteStartObject();
+            json.WriteString("model", options.Model);
+            json.WriteString("quality", options.Quality);
+            json.WriteString("complexity", options.Complexity);
+            json.WriteString("moderation", options.Moderation);
+            json.WriteString("prompt", prompt);
+            json.WriteBoolean("store", false);
+            json.WriteNumber("n", 1);
+            json.WriteString("output_format", "png");
+            json.WriteStartArray("images");
+            // Full chunks must be multiples of three so only the last chunk has padding.
+            const int chunk = 3 * 8192;
+            var buffer = new char[4 * 8192];
+            foreach (var image in inputs)
+            {
+                json.WriteStartObject();
+                json.WritePropertyName("image_url");
+                json.WriteStringValueSegment(DataPrefix(image), isFinalSegment: false);
+                for (int offset = 0; offset < image.Bytes.Length; offset += chunk)
+                {
+                    int size = Math.Min(chunk, image.Bytes.Length - offset);
+                    if (!Convert.TryToBase64Chars(image.Bytes.AsSpan(offset, size), buffer, out int written))
+                        throw new EditException("Could not encode an image for upload.");
+                    json.WriteStringValueSegment(buffer.AsSpan(0, written), offset + size == image.Bytes.Length);
+                    await json.FlushAsync(token).ConfigureAwait(false);
+                }
+                json.WriteEndObject();
+            }
+            json.WriteEndArray();
+            json.WriteEndObject();
+            await json.FlushAsync(token).ConfigureAwait(false);
+        }
+    }
 
     public void Dispose() => http.Dispose();
 }

@@ -5,6 +5,31 @@ namespace APImagen;
 internal static class Program
 {
     [STAThread]
-    public static int Main(string[] args) =>
-        AppBuilder.Configure<App>().UsePlatformDetect().StartWithClassicDesktopLifetime(args);
+    public static int Main(string[] args)
+    {
+        var builder = AppBuilder.Configure<App>().UsePlatformDetect();
+        if (args is not ["--check-install"]) return builder.StartWithClassicDesktopLifetime(args);
+
+        // Exercise the packaged native backend and editor without opening a window,
+        // consulting the current user's profile or accepting a credential.
+        try
+        {
+            builder.SetupWithoutStarting();
+            var scratch = Directory.CreateTempSubdirectory();
+            try
+            {
+                using var client = new ImageClient();
+                var profile = new LocalProfile(scratch.FullName, null, scratch.FullName);
+                var editor = new MainWindow(profile, client);
+                using var license = typeof(Program).Assembly.GetManifestResourceStream("APImagen.License");
+                bool ready = editor.AppearanceIcon.Data != null && editor.PaletteButton.Content != null &&
+                    editor.CombinedButton.Content != null && editor.SplitButton.Content != null &&
+                    !editor.ApplyButton.IsEnabled && license is { Length: > 0 };
+                editor.Close();
+                return ready ? 0 : 1;
+            }
+            finally { scratch.Delete(); }
+        }
+        catch (Exception) { return 1; }
+    }
 }

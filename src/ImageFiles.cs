@@ -11,13 +11,13 @@ internal sealed record SourceImage(string Name, byte[] Bytes, string MimeType,
     Bitmap Preview, int Width, int Height) : IDisposable
 {
     public void Dispose() => Preview.Dispose();
+    public override string ToString() => "Source image (private)";
 }
 
 internal sealed class ImageFileException(string message) : Exception(message) { }
 
 internal static class ImageFiles
 {
-    private const int MaxDataUrlChars = 20_971_520;
     private static readonly Lock LargeDecode = new();
 
     public static string[] ListImages(string directory)
@@ -49,15 +49,15 @@ internal static class ImageFiles
     [DllImport("libc", EntryPoint = "statx")]
     private static extern int StatAt(int directory, string path, int flags, uint mask, out Statx status);
 
-    private static bool IsRegularFile(string path)
+    internal static bool IsRegularFile(string path)
     {
         const int currentDirectory = -100, noFollow = 0x100, type = 1;
         return !OperatingSystem.IsLinux() ||
             (StatAt(currentDirectory, path, noFollow, type, out var status) == 0 && (status.Mode & 0xf000) == 0x8000);
     }
 
-    public static SourceImage Load(string path) =>
-        ReadFile(path, codec => Prepare(Path.GetFileName(path), codec));
+    public static SourceImage Load(string path, int previewEdge = 1600) =>
+        ReadFile(path, codec => Prepare(Path.GetFileName(path), codec, previewEdge));
 
     public static Bitmap Thumbnail(string path, int edge) =>
         ReadFile(path, codec => Decode(codec, edge, pixels => Preview(pixels, edge, codec.EncodedOrigin)));
@@ -153,10 +153,10 @@ internal static class ImageFiles
         lock (LargeDecode) return ReadPixels();
     }
 
-    private static SourceImage Prepare(string name, SKCodec codec) =>
-        Decode(codec, int.MaxValue, decoded => Encode(name, codec, decoded));
+    private static SourceImage Prepare(string name, SKCodec codec, int previewEdge = 1600) =>
+        Decode(codec, int.MaxValue, decoded => Encode(name, codec, decoded, previewEdge));
 
-    private static SourceImage Encode(string name, SKCodec codec, SKBitmap decoded)
+    private static SourceImage Encode(string name, SKCodec codec, SKBitmap decoded, int previewEdge)
     {
         // Encode pixels only. No EXIF, GPS tags or embedded thumbnails are passed to the encoder.
         bool jpeg = codec.EncodedFormat == SKEncodedImageFormat.Jpeg;
@@ -164,10 +164,10 @@ internal static class ImageFiles
         var pixels = oriented ?? decoded;
         using var data = pixels.Encode(jpeg ? SKEncodedImageFormat.Jpeg : SKEncodedImageFormat.Png, 96);
         string mime = jpeg ? "image/jpeg" : "image/png";
-        int limit = (MaxDataUrlChars - $"data:{mime};base64,".Length) / 4 * 3;
+        int limit = (ImageClient.MaxDataUrlChars - $"data:{mime};base64,".Length) / 4 * 3;
         if (data.Size > limit)
             throw new ImageFileException("The prepared image exceeds the API upload limit (about 15 MiB). Try a smaller image or a JPEG copy.");
-        return new SourceImage(name, data.ToArray(), mime, Preview(pixels), pixels.Width, pixels.Height);
+        return new SourceImage(name, data.ToArray(), mime, Preview(pixels, previewEdge), pixels.Width, pixels.Height);
     }
 
     private static SKBitmap? Orient(SKBitmap source, SKEncodedOrigin origin)

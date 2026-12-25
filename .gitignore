@@ -28,6 +28,7 @@
 !/docs/DEVELOPMENT.md
 !/docs/screenshots/quick-edit.png
 !/docs/screenshots/saved-edit.png
+!/docs/screenshots/themes.png
 !/docs/screenshots/workspace.png
 !/packaging/linux/launch.sh
 !/packaging/linux/runtime-files.txt
@@ -37,6 +38,8 @@
 !/src/APImagen.csproj
 !/src/App.axaml
 !/src/App.axaml.cs
+!/src/Appearance.cs
+!/src/BatchEdit.cs
 !/src/DesktopFiles.cs
 !/src/EditQueue.cs
 !/src/ImageClient.cs
@@ -50,14 +53,18 @@
 !/src/MainWindow.axaml.cs
 !/src/Program.cs
 !/src/QuickEdit.cs
+!/src/ThemeLibrary.cs
+!/src/ThemePicker.cs
 !/src/app.manifest
 !/src/packages.lock.json
 !/tests/APImagen.Tests.csproj
+!/tests/BatchTests.cs
 !/tests/ImageClientTests.cs
 !/tests/ImageFilesTests.cs
 !/tests/Program.cs
 !/tests/QuickEditTests.cs
 !/tests/SampleArt.cs
+!/tests/ThemeTests.cs
 !/tests/packages.lock.json
 !/tests/test_build.py
 !/tests/test_portable.py

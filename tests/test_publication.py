@@ -12,7 +12,8 @@ from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from privacy import IMAGES, LEGACY_IMAGES, LEGACY_REVISIONS, manifest_paths
+from privacy import (IMAGES, LEGACY_IMAGES, LEGACY_REVISIONS, QUICK_EDIT_IMAGES,
+                     QUICK_EDIT_REVISION, manifest_paths)
 
 MANIFEST = "packaging/publication.sha256"
 PRIVATE_NAME = "synthetic-private-filename"
@@ -24,27 +25,29 @@ class ImageApprovalTests(unittest.TestCase):
     def manifest(images):
         return "".join(f"{digest}  {name}\n" for name, digest in sorted(images.items())).encode()
 
-    def test_legacy_approval_is_bound_to_the_exact_two_commits(self):
-        old = self.manifest(LEGACY_IMAGES)
-        current = self.manifest(IMAGES)
+    def test_historical_approvals_are_bound_to_exact_commits(self):
         self.assertEqual(len(LEGACY_REVISIONS), 2)
-        for commit in LEGACY_REVISIONS:
-            self.assertEqual(manifest_paths(old, revision=commit), LEGACY_IMAGES)
-            for bad in (current, self.manifest(LEGACY_IMAGES | {
-                    "docs/screenshots/quick-edit.png": IMAGES["docs/screenshots/quick-edit.png"]})):
-                with self.assertRaises(ValueError):
-                    manifest_paths(bad, revision=commit)
-        for revision in (None, "f" * 40, "HEAD"):
-            self.assertEqual(manifest_paths(current, revision=revision), IMAGES)
-            with self.assertRaises(ValueError):
-                manifest_paths(old, revision=revision)
-            for name in IMAGES:
-                altered = IMAGES | {name: hashlib.sha256(PRIVATE_DATA).hexdigest()}
-                with self.assertRaises(ValueError):
-                    manifest_paths(self.manifest(altered), revision=revision)
-                if name.startswith("docs/") and name in LEGACY_IMAGES:
+        self.assertEqual(QUICK_EDIT_REVISION, "a1aa9e3e7f3f11eb9dad0c3555671ea17bf1ebd4")
+        self.assertEqual(len(IMAGES), 6)
+        self.assertIn("docs/screenshots/themes.png", IMAGES)
+        for revisions, images in ((LEGACY_REVISIONS, LEGACY_IMAGES),
+                                  ((QUICK_EDIT_REVISION,), QUICK_EDIT_IMAGES),
+                                  ((None, "f" * 40, "HEAD", QUICK_EDIT_REVISION[:7]), IMAGES)):
+            for revision in revisions:
+                self.assertEqual(manifest_paths(self.manifest(images), revision=revision), images)
+                for other in (LEGACY_IMAGES, QUICK_EDIT_IMAGES, IMAGES):
+                    if images == other:
+                        continue
                     with self.assertRaises(ValueError):
-                        manifest_paths(self.manifest(IMAGES | {name: LEGACY_IMAGES[name]}), revision=revision)
+                        manifest_paths(self.manifest(other), revision=revision)
+                    for name, digest in other.items():
+                        if images.get(name) != digest:
+                            with self.assertRaises(ValueError):
+                                manifest_paths(self.manifest(images | {name: digest}), revision=revision)
+                for name in images:
+                    altered = images | {name: hashlib.sha256(PRIVATE_DATA).hexdigest()}
+                    with self.assertRaises(ValueError):
+                        manifest_paths(self.manifest(altered), revision=revision)
 
 
 class PublicationTests(unittest.TestCase):
@@ -103,6 +106,8 @@ class PublicationTests(unittest.TestCase):
             f"docs/screenshots/{PRIVATE_NAME}.png", "Pictures/JAM APImagen/edit.png",
             "assets/source.jpeg", "prompt.txt", "profile.json", ".env.local",
             "JAM APImagen/credential.dat", "JAM APImagen/preferences.dat",
+            "JAM APImagen/appearance.dat", "appearance.dat", "assets/themes.json",
+            "src/theme.json", f"docs/screenshots/{PRIVATE_NAME}.json",
             "src/extra.cs", ".hidden", "dist/windows/JAM APImagen/app/stale.txt",
             "dist/linux/JAM APImagen/app/stale.png", "build/extra.cs",
         ):
@@ -111,6 +116,24 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(self.git("diff", "--cached", "--name-only"), b"")
         self.guard("index", allowed=True)
         self.guard("history", "HEAD", allowed=True)
+
+    def test_guard_blocks_force_added_theme_files_even_with_a_manifest_entry(self):
+        original = (self.repo / MANIFEST).read_bytes()
+        for name in ("appearance.dat", "JAM APImagen/appearance.dat", f"{PRIVATE_NAME}.json",
+                     "assets/themes.json", "src/theme.json", "docs/screenshots/themes.json"):
+            with self.subTest(name=name):
+                data = (bytes(range(256)) if name.endswith(".dat") else
+                        json.dumps({"name": PRIVATE_NAME, "version": 2}).encode())
+                self.write(name, data)
+                self.git("add", "--force", "--", name)
+                self.guard("index", allowed=False)
+                records = manifest_paths(original) | {name: hashlib.sha256(data).hexdigest()}
+                self.write(MANIFEST, ImageApprovalTests.manifest(records))
+                self.git("add", "--", MANIFEST)
+                self.guard("index", allowed=False)
+                self.git("restore", "--staged", "--", name, MANIFEST)
+                self.write(MANIFEST, original)
+        self.guard("index", allowed=True)
 
     def test_force_added_file_remains_in_history_after_deletion(self):
         name = f"docs/screenshots/{PRIVATE_NAME}.png"
@@ -174,7 +197,8 @@ class PublicationTests(unittest.TestCase):
 
     def test_guard_reads_staged_blobs_even_after_worktree_is_restored(self):
         for name in ("docs/screenshots/workspace.png", "docs/screenshots/saved-edit.png",
-                     "docs/screenshots/quick-edit.png", "src/Program.cs", "README.md"):
+                     "docs/screenshots/quick-edit.png", "docs/screenshots/themes.png",
+                     "src/Program.cs", "README.md"):
             with self.subTest(name=name):
                 path = self.repo / name
                 original = path.read_bytes()

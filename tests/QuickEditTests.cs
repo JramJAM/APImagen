@@ -83,7 +83,7 @@ internal static partial class Program
         await Settle(window);
         Check(window.ResultList.IsVisible && window.JobList.ItemCount == 5 && !window.Notice.IsVisible &&
             window.Prompt.Text == instruction && window.SourceName.Text == names[5], "Safe gallery example");
-        Capture(window, "quick-edit", demo);
+        Capture(window, "quick-single", demo);
 
         // The fifth job must keep the previous source bytes, prompt, key, settings and folder.
         File.Delete(Path.Combine(input, names[4]));
@@ -126,9 +126,13 @@ internal static partial class Program
             HasNoDestination(jobs[5].Problem) && handler.Calls == 6, "Result preserved after folder replacement");
         window.Close();
         await Until(() => window.OwnedWindows.Count == 1);
+        // Force a controls refresh during confirmation, like an asynchronous thumbnail completing.
+        window.Prompt.Text += " ";
+        await Until(() => !window.ImportButton.IsEnabled);
         window.OwnedWindows.Single().Close();
         await Settle(window);
-        Check(window.IsVisible && window.Queue.HasUnsaved, "Declining close protects unsaved work");
+        Check(window.IsVisible && window.Queue.HasUnsaved && window.ImportButton.IsEnabled &&
+            window.BrowseButton.IsEnabled, "Declining close protects unsaved work and restores controls");
         await window.RetrySaveAsync(jobs[5]);
         Check(jobs[5].NeedsSave && handler.Calls == 6, "Retry while blocked never pays twice");
         var recovery = Path.Combine(root, "recovered");
@@ -187,8 +191,21 @@ internal static partial class Program
             new Preferences(instruction, EditOptions.Default, demo), "offline-test");
         Check(brokenPreview.IsSaved && brokenPreview.PreviewUnavailable && File.Exists(brokenPreview.File),
             "A failed result preview cannot pass the source thumbnail off as the edit");
-        for (int i = 0; i < EditQueue.Capacity; i++)
+        for (int i = 0; i < EditQueue.Capacity - 1; i++)
             testQueue.Add(sampleImage, $"capacity-check-{i}", false);
+        var pair = new[] { ("left", sampleImage), ("right", sampleImage) };
+        bool refused = false;
+        try { testQueue.AdmitBatch(pair, false); }
+        catch (InvalidOperationException) { refused = true; }
+        Check(refused && testQueue.Available == 1, "No partial admission with one free slot");
+        testQueue.Jobs[1].InputBytes = EditQueue.InputBudget;
+        refused = false;
+        try { testQueue.AdmitBatch(pair, true); }
+        catch (InvalidOperationException) { refused = true; }
+        Check(refused && testQueue.Available == 1, "Prepared bytes limited across the queue");
+        testQueue.Jobs[1].InputBytes = sampleImage.Bytes.LongLength;
+        var last = testQueue.AdmitBatch(pair, true);
+        Check(last.Count == 1 && last[0].Images.Length == 2, "Combined batch fits one free slot");
         testQueue.ClearFinished();
         Check(testQueue.Full && !testQueue.CanSubmit("one-more") && testQueue.Jobs.Count == EditQueue.Capacity &&
             testQueue.Jobs.All(j => j.State == EditState.Queued), "Queue capacity and clear protection");

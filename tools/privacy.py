@@ -25,11 +25,19 @@ LEGACY_IMAGES = {
     "docs/screenshots/saved-edit.png": "13b1148f0b20308b51aec58cd0e13ab50e0de5c9da67fd15dde9230be2a5935f",
     "docs/screenshots/workspace.png": "4ef46885c5bc46eff88a888c42cf512c9c029e55839c06a3a6c157544d2e23c4",
 }
-IMAGES = {
+QUICK_EDIT_REVISION = "a1aa9e3e7f3f11eb9dad0c3555671ea17bf1ebd4"
+QUICK_EDIT_IMAGES = {
     **ICONS,
     "docs/screenshots/quick-edit.png": "df43dd46ce3a93bcd6f1a553ea96a34dcc79b63a4b3d84a0f5ab6e0163259ce0",
     "docs/screenshots/saved-edit.png": "e6d7a2b43d8ccd79558733fc8ed3b434cc70c404cdbb55894f7128d9add97b09",
     "docs/screenshots/workspace.png": "d267db06879fe2d0705110db3e2acb8e1f5c17e02386a8b00a96136945483f05",
+}
+IMAGES = {
+    **ICONS,
+    "docs/screenshots/quick-edit.png": "406e11bfe812a3e1f76a31a154f47c6d47b9b5d35884732a7fa8c81e09fee08f",
+    "docs/screenshots/saved-edit.png": "9724eb5d277c859eb5cecbc8206de780644212c64130acfb9aad18f04c13a766",
+    "docs/screenshots/themes.png": "5f192aa24f0022fd2df97fcc80177e069f1a7b17a6653d69984ccf0b8672b29f",
+    "docs/screenshots/workspace.png": "47506e3dc5686af69831c3d1c110387d8fdc1992a3e789fdbe982f4517ff01d5",
 }
 TEXT = re.compile(
     r"(?:\.gitignore|\.gitattributes|\.githooks/(?:pre-commit|pre-push|commit-msg|privacy)"
@@ -84,8 +92,17 @@ def review_text(data, *, historic_archive_test=False):
             "possible private destination")
 
 
+def approved_images(revision: str | None) -> dict[str, str]:
+    # Never infer a historical exemption from a filename, branch or manifest.
+    if revision in LEGACY_REVISIONS:
+        return LEGACY_IMAGES
+    if revision == QUICK_EDIT_REVISION:
+        return QUICK_EDIT_IMAGES
+    return IMAGES
+
+
 def manifest_paths(data: bytes, *, revision: str | None = None) -> dict[str, str]:
-    images = LEGACY_IMAGES if revision in LEGACY_REVISIONS else IMAGES
+    images = approved_images(revision)
     pins = {}
     for line in data.decode("ascii").splitlines():
         digest, separator, name = line.partition("  ")

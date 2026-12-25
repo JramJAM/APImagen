@@ -46,6 +46,7 @@ internal sealed class LocalProfile(string directory, string? environmentKey, str
 
     // Captures and offline tests supply their own folder before opening the editor.
     public Preferences Defaults => defaultFolder == null ? Preferences.Default : new("", EditOptions.Default, defaultFolder);
+    internal string ProfileDirectory => directory;
     public static bool CanRemember => OperatingSystem.IsWindows();
 
     public static LocalProfile Current()
@@ -111,7 +112,7 @@ internal sealed class LocalProfile(string directory, string? environmentKey, str
         Key = key ?? (HasEnvironmentKey ? environmentKey : null);
     }
 
-    private static T Read<T>(string path)
+    internal static T Read<T>(string path)
     {
         byte[] data = File.ReadAllBytes(path);
         if (OperatingSystem.IsWindows())
@@ -120,7 +121,7 @@ internal sealed class LocalProfile(string directory, string? environmentKey, str
         finally { CryptographicOperations.ZeroMemory(data); }
     }
 
-    private void Write<T>(string path, T value)
+    internal void Write<T>(string path, T value)
     {
         const UnixFileMode owner = UnixFileMode.UserRead | UnixFileMode.UserWrite;
         if (OperatingSystem.IsWindows()) Directory.CreateDirectory(directory);

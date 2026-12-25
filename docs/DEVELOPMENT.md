@@ -10,7 +10,15 @@ Both launchers run the same `src/APImagen.csproj` on .NET 10. Avalonia renders t
 
 `EditQueue.cs` runs up to three independent edits. Each explicit submission captures its prepared bytes, MIME type, source name, prompt, options, key and save folder. The queue caps unfinished jobs at 12, including results awaiting local save recovery. Identical active source paths are blocked. Each card has its own state and file actions. Retry uses only the retained response and the current save folder. A successful save releases the response bytes. Finished cards keep small previews until cleared or the session ends.
 
-Keep imported paths, gallery contents and job history out of logs, profiles, temporary caches and packages. The app only persists the existing preferences and optional protected key. Do not use a real folder to test or demonstrate Quick Edit.
+`BatchEdit.cs` tracks ordered selections and prepares each image once, independently of recycled thumbnail controls. The shared queue checks every input, the complete slot count and a 256 MiB prepared-input budget before adding any jobs. Combined mode uses one card and one request for the whole ordered group. Split mode uses one request per image, with three workers shared across all modes. Each worker rechecks the captured destination. A transfer or save failure after admission affects only that job.
+
+Keep imported paths, gallery contents and job history out of logs, profiles, temporary caches and packages. Keep all test folders disposable and synthetic.
+
+## Appearance
+
+`ThemeLibrary.cs` accepts JAM Theme Builder schema 2 individual exports and collections. Each theme supplies a unique ID, name, light or dark appearance, five RGB swatches and 40 swatch assignments. Reserved IDs are `system`, `dark` and `light`. Imports skip IDs already present. Reject repeated IDs within an export, unknown swatch references and invalid labels. The JSON import and saved library are each limited to 2 MiB and 256 entries.
+
+Only the validated display data, selection and a revision token enter the local appearance file. Windows protects it for the signed-in account and Linux uses owner-only permissions. Tests use synthetic exports. Never enumerate a personal theme library or use live profile data for screenshots. The shared application applies colors to matching controls, uses readable foregrounds when needed and gives reported high contrast priority. System Default removes the custom palette.
 
 ## Prerequisites
 
@@ -48,7 +56,7 @@ On Ubuntu 26.04 install the .NET 10 SDK, system fonts and desktop libraries incl
 
 The same test executable runs on each platform. It uses temporary profiles, generated fixtures and injected HTTP handlers. It never needs a real key, images or API billing.
 
-The Quick Edit tests hold three mock requests open, release them out of order, change inputs while queued, simulate a rejected request and a separate failed save, and verify the exact bytes and location of each result. They exercise disabled duplicates, rapid selections, close protection, a scrolling gallery of 251 entries, and thumbnail replacement after a file changes. Capture all three manual views from the disposable editor. Review the filenames, badge and card contents, prompt, settings and destination before approving the images.
+The Quick Edit tests hold three mock requests open, release them out of order, change inputs while queued, simulate a rejected request and a separate failed save, and verify the exact bytes and location of each result. They exercise disabled duplicates, rapid selections, close protection, a scrolling gallery of 251 entries, and thumbnail replacement after a file changes. Batch tests inspect paid request counts, ordered multi-image data, frozen choices, preflight failures, overlapping requests, admission limits and per-source results. Theme tests exercise import, switching, persistence, contrast and removal. Capture all four manual views from the disposable editor. Review the filenames, badges, card contents, prompts, settings, destination and sample themes before approving the images. Extra layout test captures stay outside the manual.
 
 ```sh
 dotnet restore tests/APImagen.Tests.csproj --locked-mode
@@ -86,14 +94,16 @@ The folders are `dist/windows/JAM APImagen/` and `dist/linux/JAM APImagen/`. The
 
 Verify on the same platform with the same Python and compression library that built the archive. The checks compare the commit, inventory, exact bytes, archive metadata and help files. Only transfer verified archives. Compare their SHA-256 hashes after any copy or rename. For a requested release, verify both platforms against the same reviewed commit, inspect each extracted package outside the source tree and verify the published downloads. Never upload a build directory, receipt or test capture folder.
 
-The two reviewed commits with earlier screenshot approvals retain those exact pins for history checks only. Upgrading their verified distributions permits one additional manual image, `docs/screenshots/quick-edit.png`. The installer creates it exclusively and refuses an unrecognized file or a modified distribution.
+The three earlier reviewed commits retain their own screenshot pins for history checks. Upgrades from an approved two- or three-image manual install the additional reviewed images exclusively. Linux installation needs hard-link support within the distribution filesystem. Unexpected or changed contents stop the upgrade.
 
-Both apps include the .NET runtime. The Windows executable extracts native dependencies in the user’s temporary area. The Linux launcher resolves its own directory and starts the native executable under `app/`. Preserve both Linux executable bits when transferring the folder. Check the editor, License window, app/LICENSE, app/THIRD-PARTY-NOTICES.txt and all three manual images using an isolated profile.
+Both apps include the .NET runtime. The Windows executable extracts native dependencies in the user’s temporary area. The Linux launcher resolves its own directory and starts the native executable under `app/`. Preserve both Linux executable bits when transferring the folder. Check the editor, License window, app/LICENSE, app/THIRD-PARTY-NOTICES.txt and all four manual images using an isolated profile.
+
+Run the extracted launcher with `--check-install` and check for exit code zero. This initializes the native desktop backend, creates the editor without showing it, checks the batch controls, icons and embedded license, then exits. It uses a new empty temporary profile without a key. Linux still needs a display such as Xvfb. This startup check complements the full offline tests.
 
 ## API contract
 
-See the [OpenAI image edit reference](https://developers.openai.com/api/reference/resources/images/methods/edit/) and [complexity guide](https://developers.openai.com/api/docs/guides/image-generation/#set-image-complexity). Only the two GPT Image 2.6 models with documented planning controls are offered. A request carries the complete prompt, one data URL, all four chosen settings, `n=1`, `output_format=png` and `store=false`. A new request never includes a previous request ID, edit state, filename or local path. The image endpoint uses `complexity` for image planning. SVG reasoning settings do not apply to this PNG workflow.
+See the [OpenAI image edit reference](https://developers.openai.com/api/reference/resources/images/methods/edit/) and [complexity guide](https://developers.openai.com/api/docs/guides/image-generation/#set-image-complexity). Only the two GPT Image 2.6 models with documented planning controls are offered. A request carries the complete prompt, one to 16 ordered image data URLs, all four chosen settings, `n=1`, `output_format=png` and `store=false`. Each data URL, including its prefix and base64, must fit 20,971,520 characters. The client streams the encoding in chunks. OpenAI can still reject a large request. There is no automatic fallback or resubmission. A new request never includes a previous request ID, edit state, filename or local path. The image endpoint uses `complexity` for image planning. SVG reasoning settings do not apply to this PNG workflow.
 
-Only when the user applies an edit, the API key authenticates the HTTPS request in its Authorization header. The request body carries the prepared image, prompt and edit settings. Local credentials and preferences files are never uploaded. Disabling edit continuation does not promise zero retention by OpenAI.
+Only when the user applies an edit, the API key authenticates the HTTPS request in its Authorization header. The request body carries only the prepared image data, prompt and edit settings. Local credentials and preferences files are never uploaded. Disabling edit continuation does not promise zero retention by OpenAI.
 
 When upgrading a dependency or runtime, review the lockfiles, Linux runtime inventory and third-party notices together.

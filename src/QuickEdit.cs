@@ -22,6 +22,16 @@ public partial class MainWindow
         };
         public readonly CancellationTokenSource Lifetime = new();
         public readonly TextBlock Status = new() { FontSize = 11, FontWeight = FontWeight.SemiBold };
+        public readonly TextBlock Number = new()
+        {
+            FontSize = 13, FontWeight = FontWeight.Bold, HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        public readonly Border Order = new()
+        {
+            Width = 28, Height = 28, Margin = new Thickness(4),
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top
+        };
         public readonly Border Badge = new()
         {
             Padding = new Thickness(6, 2), Margin = new Thickness(4),
@@ -91,6 +101,7 @@ public partial class MainWindow
         SourceHeading.Text = "Quick Edit";
         GalleryScroll.IsVisible = true;
         SourceCanvas.IsVisible = false;
+        FitHeader();
         SourceName.Text = "Reading folder…";
         Warn();
         UpdateControls();
@@ -115,10 +126,13 @@ public partial class MainWindow
     private void CloseGallery()
     {
         selectionVersion++;
+        ClearPicks();
+        batchMode = BatchMode.Single;
         selected = -1;
         gallery = [];
         GalleryScroll.IsVisible = false;
         SourceCanvas.IsVisible = true;
+        FitHeader();
         SourceHeading.Text = "Source";
         ImageCount.Text = "";
         Tiles.Children.Clear();
@@ -157,7 +171,8 @@ public partial class MainWindow
                 tile = CreateTile(i);
                 tiles.Add(i, tile);
                 Tiles.Children.Add(tile.Button);
-                if (i == selected && source != null) ShowPreparedTile(tile, source);
+                if (picks.Find(p => p.Index == i) is { Image: not null } pick) ShowPick(tile, pick);
+                else if (i == selected && source != null) ShowPreparedTile(tile, source);
                 else _ = DecodeTileAsync(tile, gallery[i], tile.Lifetime.Token);
             }
             var button = tile.Button;
@@ -180,16 +195,17 @@ public partial class MainWindow
         Grid.SetRow(caption, 1);
         tile.Badge.Classes.Add("panel");
         tile.Badge.Child = tile.Status;
+        tile.Order.Classes.Add("order");
+        tile.Order.Child = tile.Number;
         ShowTileStatus(tile, index);
         tile.Button.Content = new Grid
         {
             RowDefinitions = new RowDefinitions("*,Auto"),
-            Children = { tile.Image, tile.Hint, tile.Badge, caption }
+            Children = { tile.Image, tile.Hint, tile.Badge, tile.Order, caption }
         };
         tile.Button.Classes.Add("tile");
-        tile.Button.Classes.Set("selected", index == selected);
         ToolTip.SetTip(tile.Button, name);
-        AutomationProperties.SetName(tile.Button, name);
+        ShowSelection(tile, index);
         tile.Button.Click += async (_, _) => await SelectImageAsync(index);
         tile.Button.KeyDown += (_, e) =>
         {
@@ -208,7 +224,7 @@ public partial class MainWindow
                 GalleryScroll.Offset = new Vector(0, top);
             RenderTiles();
             if (tiles.TryGetValue(next, out var target)) target.Button.Focus();
-            _ = SelectImageAsync(next);
+            if (batchMode == BatchMode.Single) _ = SelectImageAsync(next);
         };
         return tile;
     }
@@ -244,7 +260,11 @@ public partial class MainWindow
 
     private void RefreshBadges()
     {
-        foreach (var (i, tile) in tiles) ShowTileStatus(tile, i);
+        foreach (var (i, tile) in tiles)
+        {
+            ShowTileStatus(tile, i);
+            ShowSelection(tile, i);
+        }
     }
 
     // A file may change after import. Always show the exact prepared source while
@@ -264,6 +284,11 @@ public partial class MainWindow
     internal async Task SelectImageAsync(int index)
     {
         if (!InGallery || loading || index < 0 || index >= gallery.Length) return;
+        if (batchMode != BatchMode.Single)
+        {
+            await TogglePickAsync(index);
+            return;
+        }
         if (index == selected && source != null) return;
         string path = gallery[index];
         int version = ++selectionVersion;

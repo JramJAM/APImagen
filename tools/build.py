@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import stat
 import subprocess
@@ -12,11 +13,11 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT / "tools"))
 from portable import ROOT as APP, EXECUTABLES, check_archive, check_folder, write_archive
-from privacy import LEGACY_REVISIONS, git, history, require, snapshot
+from privacy import approved_images, git, history, require, snapshot
 
-QUICK_EDIT = "docs/screenshots/quick-edit.png"
 MANUAL = ("LICENSE", "README.md", "THIRD-PARTY-NOTICES.txt", "docs/DEVELOPMENT.md",
-          "docs/screenshots/workspace.png", "docs/screenshots/saved-edit.png", QUICK_EDIT)
+          "docs/screenshots/workspace.png", "docs/screenshots/saved-edit.png",
+          "docs/screenshots/quick-edit.png", "docs/screenshots/themes.png")
 LAUNCHER = "packaging/linux/launch.sh"
 
 
@@ -49,9 +50,8 @@ def runtime(platform, source):
 
 
 def support(platform, revision=None):
-    files = {f"app/{name}": name for name in MANUAL}
-    if revision in LEGACY_REVISIONS:
-        del files[f"app/{QUICK_EDIT}"]
+    pins = approved_images(revision)
+    files = {f"app/{name}": name for name in MANUAL if not name.endswith(".png") or name in pins}
     if platform == "linux":
         files[APP] = LAUNCHER
     return files
@@ -87,7 +87,7 @@ def compile_app(platform, source, work):
     return publish
 
 
-def assemble(platform, source, publish, folder):
+def assemble(platform, source, publish, folder, revision=None):
     binaries = runtime(platform, source)
     # These two optional vendor symbols can be emitted beside the Windows executable.
     # They are never copied.
@@ -102,7 +102,7 @@ def assemble(platform, source, publish, folder):
         expected[relative] = digest(src)
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, dest)
-    for relative, name in support(platform).items():
+    for relative, name in support(platform, revision).items():
         dest = folder / relative
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(source[name])
@@ -123,13 +123,21 @@ def destinations(root, platform):
     return dist / platform / APP, dist / "packages" / archive, root / "build/privacy" / (platform + ".json")
 
 
+def receipt_bytes(proof):
+    return json.dumps(proof, sort_keys=True).encode()
+
+
 def check_existing(paths):
     # A prior distribution may now contain user files. Never clean it or adopt its contents.
     folder, archive, receipt = paths
     if not any(os.path.lexists(p) for p in paths):
         return None
     plain(receipt)
-    prior = json.loads(receipt.read_bytes())
+    data = receipt.read_bytes()
+    prior = json.loads(data)
+    require(isinstance(prior, dict) and prior.keys() == {"revision", "archive", "files"}
+            and re.fullmatch("[0-9a-f]{40}", prior["revision"]) and data == receipt_bytes(prior),
+            "unexpected build receipt")
     require(digest(archive) == prior["archive"], "existing archive needs review")
     check_folder(folder, prior["files"])
     return prior
@@ -154,41 +162,83 @@ def verify(platform, source, paths, revision):
     return check_proof(platform, source, paths, revision, check_existing(paths))
 
 
-def install(platform, paths, fresh, package, files, revision):
+def move_new(source, target):
+    # Linux rename replaces existing files, and WSL mounted drives may not
+    # support RENAME_NOREPLACE. Link exclusively, then drop the original name.
+    plain(source)
+    if os.name == "nt":
+        source.rename(target)
+    else:
+        os.link(source, target, follow_symlinks=False)
+        require(os.path.samestat(source.lstat(), target.lstat()), "file changed during move")
+        source.unlink()
+
+
+def replace_verified(source, target, previous):
+    if previous is None:
+        move_new(source, target)
+        return
+    require(digest(target) == previous, "existing file changed")
+    # Move the old file aside first, then inspect the bytes actually moved.
+    # A racing writer cannot be overwritten. Preserve any disputed backup.
+    backup = Path(tempfile.mkdtemp(dir=target.parent)) / "prior"
+    try:
+        move_new(target, backup)
+        try:
+            require(digest(backup) == previous, "existing file changed")
+            move_new(source, target)
+        except BaseException:
+            move_new(backup, target)
+            raise
+        require(digest(backup) == previous, "backup changed")
+        backup.unlink()
+    finally:
+        if not os.path.lexists(backup):
+            backup.parent.rmdir()
+
+
+def install(platform, paths, fresh, package, files, revision, source, prior):
     folder, archive, receipt = paths
-    prior = check_existing(paths)
     checksum = digest(package)
     proof = {"revision": revision, "archive": checksum, "files": files}
+    check_folder(fresh, files)
+    check_proof(platform, source, (fresh, package, None), revision, proof)
+    if prior is not None:
+        old = prior["revision"]
+        # Only exact historical inventories can gain their missing screenshots.
+        additions = support(platform, revision).keys() - support(platform, old).keys()
+        require(prior["files"].keys() | additions == files.keys(), "old layout must be preserved separately")
+        check_proof(platform, snapshot(old), paths, old, prior)
+    require(check_existing(paths) == prior, "destination changed during build")
     if prior is None:
-        require(not any(os.path.lexists(p) for p in paths), "destination changed")
-        fresh.rename(folder)
+        folder.mkdir()
+        for name in ("app", "app/docs", "app/docs/screenshots"):
+            (folder / name).mkdir()
+        for name in files:
+            move_new(fresh / name, folder / name)
+        check_folder(folder, files)
     else:
-        if prior["revision"] in LEGACY_REVISIONS and revision not in LEGACY_REVISIONS:
-            # Only a verified two-screenshot distribution can gain this one file.
-            # Claim it exclusively before updating any existing file. A new local
-            # file or link created since inspection must survive untouched.
-            addition = f"app/{QUICK_EDIT}"
-            old = prior["revision"]
-            require(addition not in prior["files"] and prior["files"].keys() | {addition} == files.keys(),
-                    "old layout must be preserved separately")
-            check_proof(platform, snapshot(old), paths, old, prior)
-            require(digest(fresh / addition) == files[addition], "new screenshot changed")
-            with (fresh / addition).open("rb") as source, (folder / addition).open("xb") as target:
-                shutil.copyfileobj(source, target)
-            require(digest(folder / addition) == files[addition], "screenshot changed during installation")
-        else:
-            require(prior["files"].keys() == files.keys(), "old layout must be preserved separately")
+        claimed = []
+        try:
+            for name in sorted(additions):
+                move_new(fresh / name, folder / name)
+                claimed.append(name)
+            check_folder(folder, prior["files"] | {k: files[k] for k in additions})
+        except BaseException:
+            for name in reversed(claimed):
+                if digest(folder / name) == files[name]:
+                    move_new(folder / name, fresh / name)
+            raise
         # Replace only the exact approved files. Do not delete any directory.
         for name, previous in prior["files"].items():
-            target = folder / name
-            require(digest(target) == previous, "existing file changed")
             if files[name] != previous:
-                (fresh / name).replace(target)
-        require(digest(archive) == prior["archive"], "archive changed")
-    package.replace(archive)
+                replace_verified(fresh / name, folder / name, previous)
+        check_folder(folder, files)
+    replace_verified(package, archive, prior["archive"] if prior else None)
     with tempfile.NamedTemporaryFile(dir=receipt.parent, delete=False) as tmp:
-        tmp.write(json.dumps(proof, sort_keys=True).encode())
-    Path(tmp.name).replace(receipt)
+        tmp.write(receipt_bytes(proof))
+    previous = hashlib.sha256(receipt_bytes(prior)).hexdigest() if prior else None
+    replace_verified(Path(tmp.name), receipt, previous)
 
 
 def main(args):
@@ -211,14 +261,14 @@ def main(args):
         return
     paths = destinations(ROOT, platform)
     if command == "build":
-        check_existing(paths)
+        prior = check_existing(paths)
         with tempfile.TemporaryDirectory() as temp, tempfile.TemporaryDirectory(dir=ROOT / "dist") as stage:
             result = compile_app(platform, source, Path(temp))
             folder, package = Path(stage) / APP, Path(stage) / "package"
             files = assemble(platform, source, result, folder)
             write_archive(platform, folder, package, files)
             require(git("rev-parse", "HEAD").decode().strip() == revision, "revision changed")
-            install(platform, paths, folder, package, files, revision)
+            install(platform, paths, folder, package, files, revision, source, prior)
     print(f"Verified {platform} {revision} SHA-256 {verify(platform, source, paths, revision)}")
 
 

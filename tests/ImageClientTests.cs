@@ -74,6 +74,71 @@ internal static class ImageClientTests
         handler.Reply = () => throw new TaskCanceledException(Key);
         await ExpectFailure(Edit);
         Check(handler.Calls == 72 + 9 + 6 + 2, "No retries");
+        await VerifyCombinedAsync();
+    }
+
+    private static async Task VerifyCombinedAsync()
+    {
+        var handler = new OfflineHandler
+        {
+            Reply = () => JsonReply(JsonSerializer.Serialize(new { data = new[] { new { b64_json = Pixel } } }))
+        };
+        using var client = new ImageClient(handler);
+        const string prompt = Prompt + "\nKeep \"+ / & < >\" and \\.";
+        var options = EditOptions.Default;
+        Task<byte[]> Submit(IReadOnlyList<ImageInput> images) =>
+            client.EditAsync(Key, prompt, options, images, default);
+
+        // Different lengths exercise chunk boundaries and both forms of base64 padding.
+        ImageInput[] originals = [
+            new(Convert.FromBase64String(Pixel), "image/png"),
+            new(Enumerable.Repeat((byte)251, 49153).ToArray(), "image/jpeg"),
+            new(Enumerable.Repeat((byte)255, 49154).ToArray(), "image/webp"),
+            new(new byte[49152], "image/png")
+        ];
+        var selection = originals.ToList();
+        var pending = Submit(selection);
+        selection.Reverse();
+        var result = await pending;
+        Check(handler.Calls == 1 && result.SequenceEqual(originals[0].Bytes), "One combined edit and one result");
+        using (var json = JsonDocument.Parse(handler.Body))
+        {
+            var body = json.RootElement;
+            Check(body.EnumerateObject().Count() == 9 && !body.GetProperty("store").GetBoolean()
+                && body.GetProperty("n").GetInt32() == 1 && body.GetProperty("output_format").GetString() == "png"
+                && body.GetProperty("model").GetString() == options.Model && body.GetProperty("quality").GetString() == options.Quality
+                && body.GetProperty("complexity").GetString() == options.Complexity && body.GetProperty("moderation").GetString() == options.Moderation
+                && body.GetProperty("prompt").GetString() == prompt, "Combined edit settings and escaped prompt");
+            var images = body.GetProperty("images");
+            Check(images.GetArrayLength() == originals.Length, "No missing or extra images");
+            for (int i = 0; i < originals.Length; i++)
+            {
+                var input = originals[i];
+                Check(images[i].EnumerateObject().Count() == 1 && images[i].GetProperty("image_url").GetString()
+                    == $"data:{input.MimeType};base64,{Convert.ToBase64String(input.Bytes)}", "Only ordered image data");
+            }
+        }
+
+        var all = Enumerable.Range(0, 16).Select(i => new ImageInput([(byte)i], "image/png")).ToArray();
+        await Submit(all);
+        using (var json = JsonDocument.Parse(handler.Body))
+            Check(json.RootElement.GetProperty("images").GetArrayLength() == 16, "All 16 inputs fit in one request");
+
+        var first = all[0];
+        var invalid = new ImageInput([1], "unsupported");
+        Check(!invalid.ToString().Contains(invalid.MimeType), "Image input details stay private");
+        await ExpectFailure(() => Submit([]));
+        await ExpectFailure(() => Submit([.. all, first]));
+        await ExpectFailure(() => Submit([first, invalid]));
+        await ExpectFailure(() => Submit([first, new([], "image/png")]));
+        int limit = (20_971_520 - "data:image/png;base64,".Length) / 4 * 3;
+        ImageClient.ValidateImages([first, new(new byte[limit], "image/png")]);
+        await ExpectFailure(() => Submit([first, new(new byte[limit + 1], "image/png")]));
+        Check(handler.Calls == 2, "Any invalid input blocks the whole edit before transfer");
+
+        handler.Reply = () => JsonReply(Key + prompt, HttpStatusCode.RequestEntityTooLarge);
+        await ExpectFailure(() => Submit(originals));
+        Check(handler.Calls == 3, "A rejected combined edit never splits or retries");
     }
 
     private static HttpResponseMessage JsonReply(string body, HttpStatusCode status = HttpStatusCode.OK) =>
