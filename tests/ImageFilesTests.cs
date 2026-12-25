@@ -1,4 +1,5 @@
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using SkiaSharp;
 
@@ -54,6 +55,7 @@ internal static class ImageFilesTests
             using var webp = ImageFiles.Load(artwork);
             Check(webp.Width == 3200 && webp.Preview.PixelSize.Width == 1600 && webp.MimeType == "image/png",
                 "WebP resized the upload or failed to scale the preview");
+            CheckGallery(sandbox.FullName, folder, source, photo, artwork, webp);
 
             File.WriteAllBytes(source, pasted.Bytes);
             string first = ImageFiles.Save(folder, source, pasted.Bytes);
@@ -73,13 +75,61 @@ internal static class ImageFilesTests
             Reject(() => ImageFiles.Load(Path.Combine(folder, "private-name.png")));
             File.WriteAllBytes(source, new byte[25]);
             Reject(() => ImageFiles.Load(source));
+            Reject(() => ImageFiles.Thumbnail(source, 128));
             using var wide = new SKBitmap(16385, 1);
             wide.Erase(SKColors.Green);
             using var widePng = wide.Encode(SKEncodedImageFormat.Png, 100);
             File.WriteAllBytes(source, widePng.ToArray());
             Reject(() => ImageFiles.Load(source));
+            Reject(() => ImageFiles.Thumbnail(source, 128));
         }
         finally { sandbox.Delete(recursive: true); }
+    }
+
+    [DllImport("libc", EntryPoint = "mkfifo")]
+    private static extern int MakePipe(string path, uint mode);
+
+    private static void CheckGallery(string root, string empty, string source, string photo, string artwork, SourceImage webp)
+    {
+        Check(ImageFiles.ListImages(empty).Length == 0, "Empty gallery");
+        string missing = Path.Combine(root, "private-name");
+        Reject(() => ImageFiles.ListImages(missing));
+        Reject(() => ImageFiles.Thumbnail(missing, 120));
+        string alternate = Path.Combine(root, "Extra.JpEg");
+        File.Copy(photo, alternate);
+        File.Copy(source, Path.Combine(root, ".hidden.png"));
+        File.Copy(source, Path.Combine(root, "skip.txt"));
+        var nested = Directory.CreateDirectory(Path.Combine(root, "nested.jpg"));
+        File.Copy(source, Path.Combine(nested.FullName, "inside.png"));
+        if (OperatingSystem.IsLinux())
+        {
+            File.CreateSymbolicLink(Path.Combine(root, "linked.png"), source);
+            Check(MakePipe(Path.Combine(root, "pipe.jpg"), 384) == 0, "Named pipe fixture");
+        }
+        if (OperatingSystem.IsWindows())
+        {
+            string hidden = Path.Combine(root, "hidden.png");
+            File.Copy(source, hidden);
+            File.SetAttributes(hidden, FileAttributes.Hidden);
+        }
+        Check(ImageFiles.ListImages(root).SequenceEqual([artwork, alternate, photo, source]),
+            "Gallery must list only direct, visible, regular images in stable order");
+        using var oriented = ImageFiles.Thumbnail(alternate, 128);
+        Check(oriented.PixelSize.Width == 2 && oriented.PixelSize.Height == 3, "Gallery camera orientation");
+        using var small = ImageFiles.Thumbnail(artwork, 120);
+        using var result = ImageFiles.PreviewResult(webp.Bytes, 120);
+        using var card = ImageFiles.Thumbnail(webp.Preview, 120);
+        Check(small.PixelSize.Width == 120 && small.PixelSize.Height == 1 &&
+            small.PixelSize == result.PixelSize && card.PixelSize == small.PixelSize, "Bound thumbnail size");
+
+        var original = ImageFiles.Thumbnail(source, 128);
+        using var copy = ImageFiles.Thumbnail(original, 128);
+        original.Dispose();
+        using var independent = ImageFiles.FromClipboard(copy);
+        using var pixels = SKBitmap.Decode(independent.Bytes);
+        Check(!ReferenceEquals(original, copy) && pixels.Width == 3 && pixels.Height == 2 &&
+            pixels.GetPixel(0, 0) == SKColors.Red && pixels.GetPixel(1, 1).Alpha == 127,
+            "Small thumbnails must be independent, preserve alpha and never upscale");
     }
 
     private static bool ContainsCamera(byte[] bytes) => Encoding.Latin1.GetString(bytes).Contains("FixtureCamera");

@@ -12,10 +12,11 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT / "tools"))
 from portable import ROOT as APP, EXECUTABLES, check_archive, check_folder, write_archive
-from privacy import git, history, require, snapshot
+from privacy import LEGACY_REVISIONS, git, history, require, snapshot
 
+QUICK_EDIT = "docs/screenshots/quick-edit.png"
 MANUAL = ("LICENSE", "README.md", "THIRD-PARTY-NOTICES.txt", "docs/DEVELOPMENT.md",
-          "docs/screenshots/workspace.png", "docs/screenshots/saved-edit.png")
+          "docs/screenshots/workspace.png", "docs/screenshots/saved-edit.png", QUICK_EDIT)
 LAUNCHER = "packaging/linux/launch.sh"
 
 
@@ -47,8 +48,10 @@ def runtime(platform, source):
     return {name: "app/" + name for name in names}
 
 
-def support(platform):
+def support(platform, revision=None):
     files = {f"app/{name}": name for name in MANUAL}
+    if revision in LEGACY_REVISIONS:
+        del files[f"app/{QUICK_EDIT}"]
     if platform == "linux":
         files[APP] = LAUNCHER
     return files
@@ -132,14 +135,14 @@ def check_existing(paths):
     return prior
 
 
-def verify(platform, source, paths, revision):
+def check_proof(platform, source, paths, revision, proof):
     folder, archive, _ = paths
-    proof = check_existing(paths)
     require(proof and proof["revision"] == revision, "build was not made from this revision")
     files = proof["files"]
-    require(set(files) == set(runtime(platform, source).values()) | set(support(platform)),
+    help_files = support(platform, revision)
+    require(set(files) == set(runtime(platform, source).values()) | set(help_files),
             "unapproved distribution members")
-    for relative, name in support(platform).items():
+    for relative, name in help_files.items():
         require(files[relative] == hashlib.sha256(source[name]).hexdigest(), "modified help or launcher")
     check_archive(platform, archive, files)
     if platform == "linux":
@@ -147,17 +150,34 @@ def verify(platform, source, paths, revision):
     return proof["archive"]
 
 
-def install(paths, fresh, package, files, revision):
+def verify(platform, source, paths, revision):
+    return check_proof(platform, source, paths, revision, check_existing(paths))
+
+
+def install(platform, paths, fresh, package, files, revision):
     folder, archive, receipt = paths
     prior = check_existing(paths)
-    if prior is not None:
-        require(prior["files"].keys() == files.keys(), "old layout must be preserved separately")
     checksum = digest(package)
     proof = {"revision": revision, "archive": checksum, "files": files}
     if prior is None:
         require(not any(os.path.lexists(p) for p in paths), "destination changed")
         fresh.rename(folder)
     else:
+        if prior["revision"] in LEGACY_REVISIONS and revision not in LEGACY_REVISIONS:
+            # Only a verified two-screenshot distribution can gain this one file.
+            # Claim it exclusively before updating any existing file. A new local
+            # file or link created since inspection must survive untouched.
+            addition = f"app/{QUICK_EDIT}"
+            old = prior["revision"]
+            require(addition not in prior["files"] and prior["files"].keys() | {addition} == files.keys(),
+                    "old layout must be preserved separately")
+            check_proof(platform, snapshot(old), paths, old, prior)
+            require(digest(fresh / addition) == files[addition], "new screenshot changed")
+            with (fresh / addition).open("rb") as source, (folder / addition).open("xb") as target:
+                shutil.copyfileobj(source, target)
+            require(digest(folder / addition) == files[addition], "screenshot changed during installation")
+        else:
+            require(prior["files"].keys() == files.keys(), "old layout must be preserved separately")
         # Replace only the exact approved files. Do not delete any directory.
         for name, previous in prior["files"].items():
             target = folder / name
@@ -198,7 +218,7 @@ def main(args):
             files = assemble(platform, source, result, folder)
             write_archive(platform, folder, package, files)
             require(git("rev-parse", "HEAD").decode().strip() == revision, "revision changed")
-            install(paths, folder, package, files, revision)
+            install(platform, paths, folder, package, files, revision)
     print(f"Verified {platform} {revision} SHA-256 {verify(platform, source, paths, revision)}")
 
 

@@ -1,10 +1,31 @@
 <Window x:Class="APImagen.MainWindow" x:Name="Editor"
     xmlns="https://github.com/avaloniaui"
+    xmlns:local="using:APImagen"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="JAM APImagen" Icon="/APImagen.png" FontSize="14" UseLayoutRounding="True"
     Width="1136" Height="856" MinWidth="680" MinHeight="500" WindowStartupLocation="CenterScreen"
     DragDrop.AllowDrop="True"
     Closing="HandleClosing" Closed="HandleClosed">
+  <Window.Styles>
+    <Style Selector="TextBlock.success">
+      <Setter Property="Foreground" Value="{DynamicResource Success}" />
+    </Style>
+    <Style Selector="TextBlock.warning">
+      <Setter Property="Foreground" Value="{DynamicResource Warning}" />
+    </Style>
+    <Style Selector="Button.tile">
+      <Setter Property="Margin" Value="4" />
+      <Setter Property="Padding" Value="3" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Stretch" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="VerticalAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="Button.tile.selected">
+      <Setter Property="BorderBrush" Value="{DynamicResource SystemControlHighlightAccentBrush}" />
+    </Style>
+  </Window.Styles>
   <ScrollViewer x:Name="Viewport" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
                 Focusable="False">
     <Grid MinWidth="850" MinHeight="610" Width="{Binding #Viewport.Viewport.Width}" Height="{Binding #Viewport.Viewport.Height}">
@@ -19,6 +40,13 @@
         <DockPanel Margin="0,0,0,16" LastChildFill="False">
           <Image Source="/APImagen.png" Width="38" Height="38" Margin="0,0,11,0" RenderOptions.BitmapInterpolationMode="HighQuality" />
           <TextBlock Text="JAM APImagen" FontSize="23" FontWeight="SemiBold" VerticalAlignment="Center" />
+          <Button x:Name="ImportButton" Click="ImportClick" Margin="22,0,0,0"
+                  ToolTip.Tip="Quick Edit • Browse the images in one folder (Ctrl+Shift+O)">
+            <StackPanel Orientation="Horizontal">
+              <PathIcon Data="{StaticResource FolderIcon}" />
+              <TextBlock Text="Import folder" />
+            </StackPanel>
+          </Button>
           <Button x:Name="KeyButton" Click="KeyClick" AutomationProperties.Name="Manage OpenAI API key" DockPanel.Dock="Right"
                   ToolTip.Tip="Manage the OpenAI API key" VerticalAlignment="Center">
             <StackPanel Orientation="Horizontal">
@@ -42,7 +70,7 @@
                 <RowDefinition Height="Auto" />
               </Grid.RowDefinitions>
               <DockPanel Margin="16,11,12,11" LastChildFill="False">
-                <TextBlock Text="Source" FontWeight="SemiBold" FontSize="17" VerticalAlignment="Center" />
+                <TextBlock x:Name="SourceHeading" Text="Source" FontWeight="SemiBold" FontSize="17" VerticalAlignment="Center" />
                 <Button x:Name="BrowseButton" Click="BrowseClick" DockPanel.Dock="Right"
                         ToolTip.Tip="Open or replace the source image (Ctrl+O)">
                   <StackPanel Orientation="Horizontal">
@@ -64,11 +92,17 @@
                 <StackPanel x:Name="EmptySource" VerticalAlignment="Center" HorizontalAlignment="Center">
                   <PathIcon Data="{StaticResource ImageIcon}" Width="39" Height="39" Margin="0,0,0,14"
                              Foreground="{DynamicResource SystemControlHighlightAccentBrush}" HorizontalAlignment="Center" />
-                  <TextBlock Text="Drop an image here" HorizontalAlignment="Center" FontSize="18" FontWeight="SemiBold" />
-                  <TextBlock Classes="secondary" Text="or click to browse" HorizontalAlignment="Center" Margin="0,4,0,0" />
+                  <TextBlock Text="Drop an image or folder here" HorizontalAlignment="Center" FontSize="18" FontWeight="SemiBold" />
+                  <TextBlock Classes="secondary" Text="Click to browse or import a folder for Quick Edit" HorizontalAlignment="Center" Margin="0,4,0,0" />
                 </StackPanel>
               </Grid>
-              <DockPanel Grid.Row="2" Margin="16,0" MinHeight="42">
+              <ScrollViewer x:Name="GalleryScroll" Grid.Row="1" Background="{DynamicResource CanvasFill}" IsVisible="False"
+                            HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
+                            ScrollChanged="GalleryScrolled" SizeChanged="GalleryResized">
+                <Canvas x:Name="Tiles" Margin="5,5,12,5" />
+              </ScrollViewer>
+              <DockPanel Grid.Row="2" Margin="14,0" MinHeight="46">
+                <TextBlock x:Name="ImageCount" DockPanel.Dock="Right" Classes="secondary" Margin="12,0,0,0" />
                 <TextBlock x:Name="Dimensions" DockPanel.Dock="Right" Classes="secondary" Margin="10,0,0,0" />
                 <TextBlock x:Name="SourceName" Classes="secondary" Text="PNG, JPEG or WebP" />
               </DockPanel>
@@ -76,6 +110,7 @@
           </Border>
           <Border Grid.Column="2" Classes="panel">
             <Grid>
+            <Grid x:Name="ResultDetail">
               <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition />
@@ -83,6 +118,7 @@
               </Grid.RowDefinitions>
               <DockPanel Margin="16,11,12,11" LastChildFill="False">
                 <TextBlock Text="Result" FontWeight="SemiBold" FontSize="17" VerticalAlignment="Center" />
+                <Button x:Name="HistoryButton" IsVisible="False" Click="HistoryClick" Margin="10,0,0,0" ToolTip.Tip="Show the session's results" />
                 <Button x:Name="ShowButton" Click="ShowClick" IsEnabled="False" DockPanel.Dock="Right" ToolTip.Tip="Show the PNG in your file manager">
                   <StackPanel Orientation="Horizontal">
                     <PathIcon Data="{StaticResource FolderIcon}" />
@@ -117,6 +153,63 @@
                 </StackPanel>
                 <TextBlock x:Name="ResultName" Classes="secondary" Text="Saves a new PNG for each edit" />
               </DockPanel>
+            </Grid>
+            <Grid x:Name="ResultList" IsVisible="False" RowDefinitions="Auto,*,Auto">
+              <DockPanel Margin="16,11,12,11" MinHeight="34">
+                <TextBlock Text="Results" FontWeight="SemiBold" FontSize="17" VerticalAlignment="Center" />
+                <Button x:Name="DetailButton" Content="Preview" DockPanel.Dock="Right" Click="DetailClick" />
+                <TextBlock x:Name="JobCount" Classes="secondary" Margin="10,0,0,0" />
+              </DockPanel>
+              <Grid Grid.Row="1" Background="{DynamicResource CanvasFill}">
+                <StackPanel x:Name="EmptyJobs" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8">
+                  <PathIcon Data="{StaticResource EditIcon}" Width="32" Height="32" Margin="0,0,0,6" HorizontalAlignment="Center" />
+                  <TextBlock Text="Choose a thumbnail to begin" FontSize="16" HorizontalAlignment="Center" />
+                  <TextBlock Text="Apply the prompt to one image at a time." Classes="secondary" HorizontalAlignment="Center" />
+                </StackPanel>
+                <ScrollViewer x:Name="ResultScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                  <ItemsControl x:Name="JobList" Margin="10,3,12,10">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="local:EditJob">
+                        <Border Classes="panel" Margin="0,7,0,0" Padding="8">
+                          <Grid ColumnDefinitions="90,*,Auto" RowDefinitions="Auto,Auto">
+                            <Border CornerRadius="5" Background="{DynamicResource CanvasFill}" ClipToBounds="True" Height="64">
+                              <Grid>
+                                <Image Source="{Binding Thumbnail}" Stretch="Uniform" AutomationProperties.Name="Edit preview" />
+                                <TextBlock Text="No preview" Classes="secondary" HorizontalAlignment="Center"
+                                           IsVisible="{Binding PreviewUnavailable}" />
+                              </Grid>
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="12,0,6,0" Spacing="4">
+                              <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+                              <StackPanel Orientation="Horizontal" Spacing="8">
+                                <PathIcon Data="{StaticResource CheckIcon}" IsVisible="{Binding IsSaved}" Foreground="{DynamicResource Success}" Width="13" Height="13" Margin="0" />
+                                <TextBlock Text="{Binding Status}" FontSize="13" Classes.success="{Binding IsSaved}" Classes.warning="{Binding HasError}" />
+                                <TextBlock Text="{Binding Time}" Classes="secondary" IsVisible="{Binding IsBusy}" />
+                              </StackPanel>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" IsVisible="{Binding IsSaved}" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
+                              <Button Click="JobOpenClick" Padding="10,6" Content="Open" ToolTip.Tip="Open the saved PNG" />
+                              <Button Click="JobShowClick" Padding="10,6" Content="Show file" ToolTip.Tip="Show this PNG in your file manager" />
+                            </StackPanel>
+                            <Button Grid.Column="2" Click="RetryClick" Content="Retry save" IsVisible="{Binding NeedsSave}"
+                                    ToolTip.Tip="Save in the current folder without a new API request" />
+                            <ProgressBar Grid.Column="2" Width="104" MinWidth="0" Height="4" IsIndeterminate="{Binding IsWorking}"
+                                         IsVisible="{Binding IsWorking}" AutomationProperties.Name="Edit in progress" />
+                            <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Text="{Binding Problem}" IsVisible="{Binding HasError}"
+                                       TextWrapping="Wrap" Classes="warning" Margin="4,7,4,3" FontSize="13" />
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+              </Grid>
+              <DockPanel Grid.Row="2" Margin="14,0,10,0" MinHeight="46">
+                <Button DockPanel.Dock="Right" x:Name="ClearButton" Content="Clear finished" Click="ClearClick"
+                        ToolTip.Tip="Remove saved and failed cards only. Your files stay on disk." />
+                <TextBlock x:Name="Summary" Classes="secondary" Margin="0,0,8,0" />
+              </DockPanel>
+            </Grid>
             </Grid>
           </Border>
         </Grid>

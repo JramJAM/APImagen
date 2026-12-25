@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text;
 using Avalonia;
 using Avalonia.Automation;
@@ -17,20 +16,21 @@ public partial class MainWindow : Window
 {
     private readonly ImageClient client;
     private readonly LocalProfile profile;
-    private readonly Stopwatch stopwatch = new();
+    private readonly EditQueue queue;
+    internal EditQueue Queue => queue;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly Preferences? initialPreferences;
     private string folder;
     private SourceImage? source;
-    private byte[]? pending;
-    private string? savedFile;
-    private bool busy;
+    private string sourceId = "";
+    private EditJob? current;
+    private bool showJobs;
+    private bool loading;
     private bool initialized;
     private bool selecting;
     private bool confirmedClose;
     private bool confirming;
     private bool enterDown;
-    private long allowNextEdit;
 
     public MainWindow() : this(LocalProfile.Current(), new ImageClient()) { }
 
@@ -38,7 +38,10 @@ public partial class MainWindow : Window
     {
         this.profile = profile;
         this.client = client;
+        queue = new EditQueue(client);
         InitializeComponent();
+        JobList.ItemsSource = queue.Jobs;
+        queue.Changed += JobChanged;
         if (OperatingSystem.IsWindows())
         {
             PropertyChanged += (_, args) =>
@@ -59,7 +62,11 @@ public partial class MainWindow : Window
             Width = Math.Min(Width, screen.WorkingArea.Width / screen.Scaling - 20);
             Height = Math.Min(Height, screen.WorkingArea.Height / screen.Scaling - 50);
         }
-        timer.Tick += (_, _) => UpdateElapsed();
+        timer.Tick += (_, _) =>
+        {
+            foreach (var job in queue.Jobs.Where(j => j.IsBusy)) job.Tick();
+            if (current != null) Elapsed.Text = current.Time + " elapsed";
+        };
 
         try { initialPreferences = profile.ReadPreferences(); }
         catch (Exception) { Warn("Could not read your saved preferences. Check the prompt, settings and save folder."); }
@@ -104,30 +111,44 @@ public partial class MainWindow : Window
     private void UpdateControls()
     {
         if (!initialized) return;
-        bool editable = !busy && !selecting && pending == null;
-        SourceCanvas.IsEnabled = BrowseButton.IsEnabled = PasteButton.IsEnabled = editable;
-        Model.IsEnabled = Quality.IsEnabled = Complexity.IsEnabled = Moderation.IsEnabled = editable;
-        Prompt.IsReadOnly = !editable;
-        ChooseButton.IsEnabled = FolderButton.IsEnabled = KeyButton.IsEnabled = !busy && !selecting;
+        SourceCanvas.IsEnabled = BrowseButton.IsEnabled = PasteButton.IsEnabled = ImportButton.IsEnabled = CanReplace;
+        ChooseButton.IsEnabled = FolderButton.IsEnabled = KeyButton.IsEnabled = !selecting;
         KeyLabel.Text = profile.Key == null ? "Add API key" : "API key";
         ToolTip.SetTip(KeyButton, profile.Key == null ? "Set up your OpenAI API key" :
             profile.IsSessionKey ? "Using a session key" : profile.HasSavedKey ? "Using a saved key" : "Using OPENAI_API_KEY");
-        OpenButton.IsEnabled = ShowButton.IsEnabled = savedFile != null && !busy;
-        Saved.IsVisible = savedFile != null && !busy;
 
         int count = (Prompt.Text ?? "").EnumerateRunes().Count();
         CharacterCount.Text = $"{count:N0} / 32,000";
         if (count > 32000) CharacterCount.Text = "Shorten the prompt  ·  " + CharacterCount.Text;
-        ApplyLabel.Text = pending != null && !busy ? "Retry save" : "Apply prompt";
-        ToolTip.SetTip(ApplyButton, pending != null ? "Save this result locally without another API request" :
-            "Send the current source and prompt to OpenAI for one paid edit");
-        ApplyButton.IsEnabled = !busy && !selecting && (pending != null ||
-            (source != null && !string.IsNullOrWhiteSpace(Prompt.Text) && count <= 32000));
+        bool retry = current?.NeedsSave == true && !InGallery;
+        ApplyLabel.Text = retry ? "Retry save" : current?.IsBusy == true ? current.Status :
+            queue.Full ? "Queue full" : "Apply prompt";
+        ToolTip.SetTip(ApplyButton, retry ? "Save this result locally without another API request" :
+            queue.Full ? "Finish or save existing jobs first" : "Send the selected source and prompt to OpenAI for one paid edit");
+        ApplyButton.IsEnabled = CanReplace && (retry || (source != null && current?.IsBusy != true &&
+            current?.NeedsSave != true && !queue.Full && !string.IsNullOrWhiteSpace(Prompt.Text) && count <= 32000));
         EmptySource.IsVisible = source == null;
-        EmptyResult.IsVisible = !busy && ResultPreview.Source == null;
-        ResultPreview.IsVisible = !busy;
-        BusyPanel.IsVisible = busy;
-        Progress.IsIndeterminate = busy;
+        bool working = current?.IsBusy == true;
+        EmptyResult.IsVisible = !working && ResultPreview.Source == null;
+        ResultPreview.IsVisible = !working;
+        BusyPanel.IsVisible = Progress.IsIndeterminate = working;
+        OpenButton.IsEnabled = ShowButton.IsEnabled = Saved.IsVisible = current?.IsSaved == true;
+        int total = queue.Jobs.Count;
+        bool list = InGallery || (total > 0 && (showJobs || current == null));
+        ResultDetail.IsVisible = !list;
+        ResultList.IsVisible = list;
+        DetailButton.IsVisible = current != null && !InGallery;
+        HistoryButton.IsVisible = total > 1;
+        HistoryButton.Content = $"All ({total})";
+        EmptyJobs.IsVisible = total == 0;
+        ClearButton.IsEnabled = queue.Jobs.Any(j => j.IsSaved || j.State == EditState.Failed);
+        int queued = queue.Jobs.Count(j => j.State == EditState.Queued);
+        int active = queue.Jobs.Count(j => j.IsBusy) - queued;
+        int saved = queue.Jobs.Count(j => j.IsSaved);
+        int issues = total - active - queued - saved;
+        JobCount.Text = total == 0 ? "" : $"{total}  ·  {active} active  ·  {queued} queued";
+        Summary.Text = total == 0 ? "Up to 3 edits at once" : $"{saved} saved" +
+            (issues > 0 ? $"  ·  {issues} need attention" : "") + (queue.Full ? "  ·  Queue full" : "");
     }
 
     private void PromptChanged(object? sender, TextChangedEventArgs e) => UpdateControls();
@@ -138,23 +159,21 @@ public partial class MainWindow : Window
         Notice.IsVisible = message.Length > 0;
     }
 
-    private void UpdateElapsed() => Elapsed.Text = $"{(int)stopwatch.Elapsed.TotalSeconds} s elapsed";
-
-    private void StartWork(string label)
+    private void JobChanged(EditJob job)
     {
-        busy = true;
-        Warn();
-        ProgressText.Text = label;
-        stopwatch.Restart();
-        UpdateElapsed();
-        timer.Start();
-        UpdateControls();
-    }
-
-    private void FinishWork()
-    {
-        timer.Stop();
-        busy = false;
+        RefreshBadges();
+        if (queue.Busy) timer.Start();
+        else timer.Stop();
+        if (current == job && !InGallery)
+        {
+            ResultPreview.Source = job.LargePreview;
+            ResultName.Text = job.File != null ? Path.GetFileName(job.File) : job.Status;
+            ToolTip.SetTip(ResultName, job.File);
+            ProgressText.Text = job.Status + "…";
+            Elapsed.Text = job.Time + " elapsed";
+            if (job.HasError) Warn(job.Problem);
+            if (job.IsSaved && job.LargePreview == null) ResultHint.Text = "Preview unavailable";
+        }
         UpdateControls();
     }
 
@@ -167,7 +186,7 @@ public partial class MainWindow : Window
     {
         if (await new KeyWindow(profile).ShowDialog<bool>(this))
         {
-            if (pending == null) Warn();
+            if (current?.NeedsSave != true) Warn();
             UpdateControls();
         }
     }
@@ -177,7 +196,7 @@ public partial class MainWindow : Window
         if (e.InitialPressMouseButton == MouseButton.Left) BrowseClick(sender, e);
     }
 
-    private bool CanReplace => !busy && !selecting && pending == null;
+    private bool CanReplace => !loading && !selecting && !confirming;
 
     private async void BrowseClick(object? sender, RoutedEventArgs e)
     {
@@ -246,7 +265,11 @@ public partial class MainWindow : Window
 
     private Task LoadPathAsync(string? path)
     {
-        if (path != null) return LoadSourceAsync(() => ImageFiles.Load(path));
+        if (path != null)
+        {
+            if (Directory.Exists(path)) return ImportAsync(path);
+            return LoadSourceAsync(() => ImageFiles.Load(path), Path.GetFullPath(path));
+        }
         RejectSource("Choose just one local image file.");
         return Task.CompletedTask;
     }
@@ -254,6 +277,7 @@ public partial class MainWindow : Window
     private void RejectSource(string message)
     {
         // Never leave a stale source armed after a replacement fails.
+        CloseGallery();
         ClearSource();
         Warn(message);
         UpdateControls();
@@ -267,34 +291,47 @@ public partial class MainWindow : Window
         SourceName.Text = "PNG, JPEG or WebP";
         ToolTip.SetTip(SourceName, null);
         Dimensions.Text = "";
-        ClearResult();
+        sourceId = "";
+        ClearDetail();
     }
 
-    internal async Task LoadSourceAsync(Func<SourceImage> load)
+    private void AcceptSource(SourceImage prepared, string id)
     {
-        if (busy || pending != null) return;
-        StartWork("Preparing source…");
-        try
+        source = prepared;
+        sourceId = id;
+        SourcePreview.Source = prepared.Preview;
+        SourceName.Text = prepared.Name;
+        ToolTip.SetTip(SourceName, prepared.Name);
+        Dimensions.Text = $"{prepared.Width} × {prepared.Height}";
+        var prior = queue.Latest(id);
+        if (prior != null && (prior.IsBusy || prior.NeedsSave))
         {
-            ClearSource();
-            source = await Task.Run(load);
-            SourcePreview.Source = source.Preview;
-            SourceName.Text = source.Name;
-            ToolTip.SetTip(SourceName, source.Name);
-            Dimensions.Text = $"{source.Width} × {source.Height}";
-            allowNextEdit = 0;
+            current = prior;
+            showJobs = true;
         }
-        catch (ImageFileException ex) { Warn(ex.Message); }
-        catch (Exception) { Warn("Could not load that image. Try a different file."); }
-        finally { FinishWork(); }
     }
 
-    private void ClearResult()
+    internal async Task LoadSourceAsync(Func<SourceImage> load, string? id = null)
     {
-        savedFile = null;
-        var previous = ResultPreview.Source as Bitmap;
+        if (loading) return;
+        loading = true;
+        CloseGallery();
+        ClearSource();
+        SourceName.Text = "Preparing image…";
+        Warn();
+        UpdateControls();
+        try { AcceptSource(await Task.Run(load), id ?? Guid.NewGuid().ToString("N")); }
+        catch (ImageFileException ex) { RejectSource(ex.Message); }
+        catch (Exception) { RejectSource("Could not load that image. Try a different file."); }
+        finally { loading = false; UpdateControls(); }
+    }
+
+    private void ClearDetail()
+    {
         ResultPreview.Source = null;
-        previous?.Dispose();
+        current?.ReleaseLarge();
+        current = null;
+        showJobs = false;
         ResultHint.Text = "Your edit will appear here";
         ResultName.Text = "Saves a new PNG for each edit";
         ToolTip.SetTip(ResultName, null);
@@ -304,8 +341,14 @@ public partial class MainWindow : Window
 
     internal async Task ApplyAsync()
     {
-        if (busy || selecting || source == null || Environment.TickCount64 < allowNextEdit) return;
-        if (pending == null && profile.Key == null)
+        if (!CanReplace || source == null) return;
+        if (!InGallery && current?.NeedsSave == true)
+        {
+            await RetrySaveAsync(current);
+            return;
+        }
+        if (!ApplyButton.IsEnabled || !queue.CanSubmit(sourceId)) return;
+        if (profile.Key == null)
         {
             await ManageKeyAsync();
             // Confirming the key dialog alone must never start a paid request.
@@ -313,40 +356,40 @@ public partial class MainWindow : Window
             return;
         }
         var settings = CurrentPreferences();
-        StartWork(pending == null ? "Checking save folder…" : "Saving result…");
+        if (string.IsNullOrWhiteSpace(settings.Prompt) || settings.Prompt.EnumerateRunes().Count() > 32000) return;
+        Warn();
+        ClearDetail();
         try
         {
-            if (pending == null)
-            {
-                await Task.Run(() => ImageFiles.CheckDirectory(settings.Folder));
-                ClearResult();
-                ProgressText.Text = "Editing with OpenAI…";
-                pending = await client.EditAsync(profile.Key!, settings.Prompt, settings.Options,
-                    source.Bytes, source.MimeType, CancellationToken.None);
-                ProgressText.Text = "Saving result…";
-                // A preview failure must never prevent saving the original response.
-                try { ResultPreview.Source = await Task.Run(() => ImageFiles.PreviewResult(pending)); }
-                catch (ImageFileException) { ResultHint.Text = "Preview unavailable"; }
-            }
-            savedFile = await Task.Run(() => ImageFiles.Save(settings.Folder, source.Name, pending));
-            // Ignore the trailing click of a double-click on Retry save.
-            allowNextEdit = Environment.TickCount64 + 800;
-            pending = null;
-            ResultName.Text = Path.GetFileName(savedFile);
-            ToolTip.SetTip(ResultName, savedFile);
-            if (ResultPreview.Source == null) Warn("PNG saved. Check the file before making another edit.");
+            showJobs = queue.Busy || queue.HasUnsaved;
+            current = queue.Add(source, sourceId, !InGallery);
         }
-        catch (Exception ex)
-        {
-            if (pending != null)
-            {
-                ResultName.Text = "Unsaved result";
-                Warn("The edit is ready but could not be saved. Change the folder or check free space, then choose Retry save. No new edit will be sent.");
-            }
-            else if (ex is EditException or ImageFileException) Warn(ex.Message);
-            else Warn("The edit could not finish. Check your API usage before trying again.");
-        }
-        finally { FinishWork(); }
+        catch (Exception) { Warn("Could not prepare the edit. Try choosing the image again."); UpdateControls(); return; }
+        Dispatcher.UIThread.Post(() => ResultScroll.ScrollToEnd(), DispatcherPriority.Loaded);
+        await queue.RunAsync(current, source.Bytes, source.MimeType, settings, profile.Key);
+    }
+
+    internal async Task RetrySaveAsync(EditJob job)
+    {
+        if (!job.NeedsSave) return;
+        Warn();
+        await queue.RetryAsync(job, folder);
+    }
+
+    private async void RetryClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: EditJob job }) await RetrySaveAsync(job);
+    }
+
+    private void HistoryClick(object? sender, RoutedEventArgs e) { showJobs = true; UpdateControls(); }
+    private void DetailClick(object? sender, RoutedEventArgs e) { showJobs = false; UpdateControls(); }
+    private void ClearClick(object? sender, RoutedEventArgs e)
+    {
+        if (current is { IsBusy: false, NeedsSave: false }) ClearDetail();
+        queue.ClearFinished();
+        RefreshBadges();
+        Warn();
+        UpdateControls();
     }
 
     internal void SetFolder(string path)
@@ -360,7 +403,7 @@ public partial class MainWindow : Window
 
     private async void ChooseClick(object? sender, RoutedEventArgs e)
     {
-        if (busy || selecting) return;
+        if (selecting) return;
         selecting = true;
         UpdateControls();
         try
@@ -374,7 +417,7 @@ public partial class MainWindow : Window
             using var item = picked[0];
             if (item.TryGetLocalPath() is not string path) { Warn("Select a local folder."); return; }
             SetFolder(path);
-            if (pending == null) Warn();
+            if (current?.NeedsSave != true) Warn();
         }
         catch (Exception) { Warn("Could not select this folder. Try another location."); }
         finally { selecting = false; UpdateControls(); }
@@ -391,10 +434,20 @@ public partial class MainWindow : Window
         Warn("Could not open this folder. Select Change to choose another one.");
     }
 
-    private async void OpenClick(object? sender, RoutedEventArgs e) => await ShowOutput(false);
-    private async void ShowClick(object? sender, RoutedEventArgs e) => await ShowOutput(true);
+    private async void OpenClick(object? sender, RoutedEventArgs e) => await ShowOutput(current?.File, false);
+    private async void ShowClick(object? sender, RoutedEventArgs e) => await ShowOutput(current?.File, true);
 
-    private async Task ShowOutput(bool select)
+    private async void JobOpenClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: EditJob job }) await ShowOutput(job.File, false);
+    }
+
+    private async void JobShowClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: EditJob job }) await ShowOutput(job.File, true);
+    }
+
+    private async Task ShowOutput(string? savedFile, bool select)
     {
         if (savedFile == null) return;
         try
@@ -415,6 +468,11 @@ public partial class MainWindow : Window
             enterDown = true;
             if (ApplyButton.IsEnabled) await ApplyAsync();
         }
+        else if (e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift) && e.Key == Key.O)
+        {
+            e.Handled = true;
+            ImportClick(sender, e);
+        }
         else if (e.KeyModifiers == KeyModifiers.Control && e.Key == Key.O)
         {
             e.Handled = true;
@@ -431,17 +489,17 @@ public partial class MainWindow : Window
     private async void HandleClosing(object? sender, WindowClosingEventArgs e)
     {
         if (confirmedClose) return;
-        if (busy || selecting || confirming)
+        if (queue.Busy || loading || selecting || confirming)
         {
             e.Cancel = true;
-            Warn("Wait for the current operation to finish before closing.");
+            Warn("Wait for queued and running edits or file operations to finish before closing.");
             return;
         }
-        if (pending != null)
+        if (queue.HasUnsaved)
         {
             e.Cancel = true;
             confirming = true;
-            bool discard = await ConfirmClose("Your result is only in memory. Stay here to retry saving without paying for another edit.");
+            bool discard = await ConfirmClose("Some results are only in memory. Closing discards them. Keep working to retry saving without paying for another edit.");
             confirming = false;
             if (!discard) return;
         }
@@ -491,7 +549,10 @@ public partial class MainWindow : Window
     private void HandleClosed(object? sender, EventArgs e)
     {
         timer.Stop();
+        CloseGallery();
         ClearSource();
+        JobList.ItemsSource = null;
+        queue.Dispose();
         client.Dispose();
     }
 }

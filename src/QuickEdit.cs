@@ -1,0 +1,298 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform.Storage;
+
+namespace APImagen;
+
+public partial class MainWindow
+{
+    private sealed class Tile
+    {
+        public readonly Button Button = new();
+        public readonly Image Image = new() { Stretch = Stretch.Uniform };
+        public readonly TextBlock Hint = new()
+        {
+            Text = "Loading…", HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center, FontSize = 12
+        };
+        public readonly CancellationTokenSource Lifetime = new();
+        public readonly TextBlock Status = new() { FontSize = 11, FontWeight = FontWeight.SemiBold };
+        public readonly Border Badge = new()
+        {
+            Padding = new Thickness(6, 2), Margin = new Thickness(4),
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top
+        };
+        public bool Prepared { get; private set; }
+
+        public void Show(Bitmap? bitmap, bool prepared)
+        {
+            var old = Image.Source as Bitmap;
+            Image.Source = bitmap;
+            old?.Dispose();
+            Hint.IsVisible = bitmap == null;
+            if (bitmap == null) Hint.Text = "Unavailable";
+            Prepared = prepared;
+        }
+
+        public void Remove()
+        {
+            Lifetime.Cancel();
+            Lifetime.Dispose();
+            var bitmap = Image.Source as Bitmap;
+            Image.Source = null;
+            bitmap?.Dispose();
+        }
+    }
+
+    private string[] gallery = [];
+    private readonly Dictionary<int, Tile> tiles = [];
+    private readonly SemaphoreSlim thumbnailSlots = new(2);
+    private readonly SemaphoreSlim preparationSlot = new(1);
+    private int selected = -1;
+    private int columns;
+    private int selectionVersion;
+    private double tileHeight;
+    internal int GalleryCount => gallery.Length;
+    internal int VisibleTiles => tiles.Count;
+    internal int ReadyTiles => tiles.Values.Count(t => t.Image.Source != null);
+    private bool InGallery => GalleryScroll.IsVisible;
+
+    private async void ImportClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (!CanReplace) return;
+        selecting = true;
+        UpdateControls();
+        try
+        {
+            var picks = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = "Import images for Quick Edit"
+            });
+            if (picks.Count == 0) return;
+            using var folderItem = picks[0];
+            if (folderItem.TryGetLocalPath() is string path) await ImportAsync(path);
+            else RejectSource("Choose a local folder.");
+        }
+        catch (Exception) { RejectSource("Could not open the folder. Try dropping it here."); }
+        finally { selecting = false; UpdateControls(); }
+    }
+
+    internal async Task ImportAsync(string directory)
+    {
+        if (loading) return;
+        loading = true;
+        ClearSource();
+        CloseGallery();
+        SourceHeading.Text = "Quick Edit";
+        GalleryScroll.IsVisible = true;
+        SourceCanvas.IsVisible = false;
+        SourceName.Text = "Reading folder…";
+        Warn();
+        UpdateControls();
+        try
+        {
+            gallery = await Task.Run(() => ImageFiles.ListImages(directory));
+            ImageCount.Text = gallery.Length == 1 ? "1 image" : $"{gallery.Length:N0} images";
+            SourceName.Text = gallery.Length == 0 ? "No supported images" : "Select an image";
+            if (gallery.Length == 0)
+                Warn("No PNG, JPEG or WebP files found. Import a folder containing images, or browse for one file.");
+            GalleryScroll.Offset = default;
+            RenderTiles();
+        }
+        catch (Exception)
+        {
+            SourceName.Text = "Folder unavailable";
+            Warn("Could not read this folder. Check access or import another folder.");
+        }
+        finally { loading = false; UpdateControls(); }
+    }
+
+    private void CloseGallery()
+    {
+        selectionVersion++;
+        selected = -1;
+        gallery = [];
+        GalleryScroll.IsVisible = false;
+        SourceCanvas.IsVisible = true;
+        SourceHeading.Text = "Source";
+        ImageCount.Text = "";
+        Tiles.Children.Clear();
+        foreach (var tile in tiles.Values) tile.Remove();
+        tiles.Clear();
+        Tiles.Height = 0;
+    }
+
+    private void GalleryScrolled(object? sender, ScrollChangedEventArgs e) => RenderTiles();
+    private void GalleryResized(object? sender, SizeChangedEventArgs e) => RenderTiles();
+
+    // Keep the file index in memory but create controls and decode pixels only for
+    // visible rows and one buffer row on each side. A stale decode never updates a reused cell.
+    private void RenderTiles()
+    {
+        if (!InGallery || gallery.Length == 0 || GalleryScroll.Bounds.Width <= 0) return;
+        double width = Math.Max(1, GalleryScroll.Bounds.Width - 18);
+        columns = Math.Max(2, (int)(width / 150));
+        double tileWidth = Math.Floor(width / columns);
+        tileHeight = Math.Clamp(Math.Round(tileWidth * 0.72) + 32, 124, 180);
+        Tiles.Height = Math.Ceiling((double)gallery.Length / columns) * tileHeight;
+        int first = Math.Max(0, (int)(GalleryScroll.Offset.Y / tileHeight) - 1) * columns;
+        int last = Math.Min(gallery.Length,
+            ((int)Math.Ceiling((GalleryScroll.Offset.Y + GalleryScroll.Bounds.Height) / tileHeight) + 1) * columns);
+        foreach (int i in tiles.Keys.Where(i => i < first || i >= last).ToArray())
+        {
+            var expired = tiles[i];
+            tiles.Remove(i);
+            Tiles.Children.Remove(expired.Button);
+            expired.Remove();
+        }
+        for (int i = first; i < last; i++)
+        {
+            if (!tiles.TryGetValue(i, out var tile))
+            {
+                tile = CreateTile(i);
+                tiles.Add(i, tile);
+                Tiles.Children.Add(tile.Button);
+                if (i == selected && source != null) ShowPreparedTile(tile, source);
+                else _ = DecodeTileAsync(tile, gallery[i], tile.Lifetime.Token);
+            }
+            var button = tile.Button;
+            button.Width = tileWidth - 8;
+            button.Height = tileHeight - 8;
+            Canvas.SetLeft(button, i % columns * tileWidth);
+            Canvas.SetTop(button, i / columns * tileHeight);
+        }
+    }
+
+    private Tile CreateTile(int index)
+    {
+        string name = Path.GetFileName(gallery[index]);
+        var tile = new Tile();
+        var caption = new TextBlock
+        {
+            Text = name, FontSize = 12, TextAlignment = TextAlignment.Center,
+            Margin = new Thickness(2, 4, 2, 1), TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        Grid.SetRow(caption, 1);
+        tile.Badge.Classes.Add("panel");
+        tile.Badge.Child = tile.Status;
+        ShowTileStatus(tile, index);
+        tile.Button.Content = new Grid
+        {
+            RowDefinitions = new RowDefinitions("*,Auto"),
+            Children = { tile.Image, tile.Hint, tile.Badge, caption }
+        };
+        tile.Button.Classes.Add("tile");
+        tile.Button.Classes.Set("selected", index == selected);
+        ToolTip.SetTip(tile.Button, name);
+        AutomationProperties.SetName(tile.Button, name);
+        tile.Button.Click += async (_, _) => await SelectImageAsync(index);
+        tile.Button.KeyDown += (_, e) =>
+        {
+            if (e.KeyModifiers != KeyModifiers.None) return;
+            int next = e.Key switch
+            {
+                Key.Left => index - 1, Key.Right => index + 1,
+                Key.Up => index - columns, Key.Down => index + columns,
+                Key.Home => 0, Key.End => gallery.Length - 1,
+                _ => -1
+            };
+            if (next < 0 || next >= gallery.Length) return;
+            e.Handled = true;
+            double top = next / columns * tileHeight;
+            if (top < GalleryScroll.Offset.Y || top + tileHeight + 10 > GalleryScroll.Offset.Y + GalleryScroll.Bounds.Height)
+                GalleryScroll.Offset = new Vector(0, top);
+            RenderTiles();
+            if (tiles.TryGetValue(next, out var target)) target.Button.Focus();
+            _ = SelectImageAsync(next);
+        };
+        return tile;
+    }
+
+    private async Task DecodeTileAsync(Tile tile, string path, CancellationToken token)
+    {
+        try
+        {
+            await thumbnailSlots.WaitAsync(token);
+            try
+            {
+                var bitmap = await Task.Run(() => ImageFiles.Thumbnail(path, 288), token);
+                if (token.IsCancellationRequested || tile.Prepared) bitmap.Dispose();
+                else tile.Show(bitmap, false);
+            }
+            finally { thumbnailSlots.Release(); }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception)
+        {
+            if (!token.IsCancellationRequested && !tile.Prepared) tile.Show(null, false);
+        }
+    }
+
+    private void ShowTileStatus(Tile tile, int index)
+    {
+        var job = queue.Latest(gallery[index]);
+        tile.Badge.IsVisible = job != null;
+        tile.Status.Text = job == null ? "" : $"#{job.Number}  {job.Status}";
+        tile.Status.Classes.Set("success", job?.IsSaved == true);
+        tile.Status.Classes.Set("warning", job?.HasError == true);
+    }
+
+    private void RefreshBadges()
+    {
+        foreach (var (i, tile) in tiles) ShowTileStatus(tile, i);
+    }
+
+    // A file may change after import. Always show the exact prepared source while
+    // it is selected, including when its previous on-screen controls were recycled.
+    private void ShowPreparedTile(Tile tile, SourceImage image)
+    {
+        try { tile.Show(ImageFiles.Thumbnail(image.Preview, 288), true); }
+        catch (ImageFileException)
+        {
+            tile.Show(null, true);
+            ClearSource();
+            Warn("Could not preview this image. Try selecting it again.");
+            UpdateControls();
+        }
+    }
+
+    internal async Task SelectImageAsync(int index)
+    {
+        if (!InGallery || loading || index < 0 || index >= gallery.Length) return;
+        if (index == selected && source != null) return;
+        string path = gallery[index];
+        int version = ++selectionVersion;
+        selected = index;
+        foreach (var (i, tile) in tiles) tile.Button.Classes.Set("selected", i == index);
+        ClearSource();
+        SourceName.Text = "Preparing image…";
+        Warn();
+        UpdateControls();
+        await preparationSlot.WaitAsync();
+        try
+        {
+            if (version != selectionVersion) return;
+            var prepared = await Task.Run(() => ImageFiles.Load(path));
+            if (version != selectionVersion) { prepared.Dispose(); return; }
+            AcceptSource(prepared, path);
+            if (tiles.TryGetValue(index, out var tile)) ShowPreparedTile(tile, prepared);
+        }
+        catch (Exception ex)
+        {
+            if (version != selectionVersion) return;
+            if (tiles.TryGetValue(index, out var tile)) tile.Show(null, true);
+            SourceName.Text = Path.GetFileName(path);
+            Warn(ex is ImageFileException ? ex.Message : "Cannot read this image. Choose another thumbnail.");
+        }
+        finally
+        {
+            preparationSlot.Release();
+            if (version == selectionVersion) UpdateControls();
+        }
+    }
+}

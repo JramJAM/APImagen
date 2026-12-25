@@ -11,11 +11,25 @@ MANIFEST = "packaging/publication.sha256"
 BASELINE = "a98f0a49f97b5c4fd6d748d5dac9d952ef8224c1"
 # This exact historical negative test contains an invented absolute drive path.
 ARCHIVE_TEST = "30ba51aec7d21928784a4ba4bc3bcb2769135d5495eb52aae19b96e7bc005b41"
-IMAGES = {
+ICONS = {
     "assets/APImagen.ico": "1a9d773562d26bb380857ba664943e1fd31d1c186d527f6b37d0ae160c360d70",
     "assets/APImagen.png": "064851668241918388a826a09de9eca94df85e29741c84ce853645c8be258841",
+}
+# Only these exact, immutable history entries predate the Quick Edit manual.
+LEGACY_REVISIONS = frozenset({
+    "482f48b91b783fef9c30eae4e32edd2ced1618b0",
+    "1d7a0ad3c2f006c77544a27a91c0382ce237b82b",
+})
+LEGACY_IMAGES = {
+    **ICONS,
     "docs/screenshots/saved-edit.png": "13b1148f0b20308b51aec58cd0e13ab50e0de5c9da67fd15dde9230be2a5935f",
     "docs/screenshots/workspace.png": "4ef46885c5bc46eff88a888c42cf512c9c029e55839c06a3a6c157544d2e23c4",
+}
+IMAGES = {
+    **ICONS,
+    "docs/screenshots/quick-edit.png": "df43dd46ce3a93bcd6f1a553ea96a34dcc79b63a4b3d84a0f5ab6e0163259ce0",
+    "docs/screenshots/saved-edit.png": "e6d7a2b43d8ccd79558733fc8ed3b434cc70c404cdbb55894f7128d9add97b09",
+    "docs/screenshots/workspace.png": "d267db06879fe2d0705110db3e2acb8e1f5c17e02386a8b00a96136945483f05",
 }
 TEXT = re.compile(
     r"(?:\.gitignore|\.gitattributes|\.githooks/(?:pre-commit|pre-push|commit-msg|privacy)"
@@ -70,15 +84,16 @@ def review_text(data, *, historic_archive_test=False):
             "possible private destination")
 
 
-def manifest_paths(data: bytes) -> dict[str, str]:
+def manifest_paths(data: bytes, *, revision: str | None = None) -> dict[str, str]:
+    images = LEGACY_IMAGES if revision in LEGACY_REVISIONS else IMAGES
     pins = {}
     for line in data.decode("ascii").splitlines():
         digest, separator, name = line.partition("  ")
         require(separator and re.fullmatch("[a-f0-9]{64}", digest), "invalid approval record")
-        require(name in IMAGES or TEXT.fullmatch(name), "unapproved publication path")
+        require(name in images or TEXT.fullmatch(name), "unapproved publication path")
         require(name not in pins and name.lower() not in {p.lower() for p in pins}, "duplicate approval")
         pins[name] = digest
-    require(IMAGES.items() <= pins.items(), "unreviewed screenshot or icon")
+    require(images.items() <= pins.items(), "unreviewed screenshot or icon")
     require(data == "".join(f"{pins[k]}  {k}\n" for k in sorted(pins)).encode("ascii"),
             "manifest must be canonical and sorted")
     return pins
@@ -114,7 +129,7 @@ def snapshot(revision: str | None) -> dict[str, bytes]:
         objects[name.decode("ascii")] = second if revision is None else third
     require(MANIFEST in objects, "missing review manifest")
     approval = next(blobs([objects.pop(MANIFEST)]))
-    pins = manifest_paths(approval)
+    pins = manifest_paths(approval, revision=revision)
     require(pins.keys() == objects.keys(), "file list differs from the reviewed manifest")
     contents = {}
     for name, data in zip(objects, blobs(list(objects.values())), strict=True):

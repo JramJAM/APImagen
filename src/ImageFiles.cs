@@ -1,4 +1,5 @@
 using System.IO;
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
@@ -17,15 +18,71 @@ internal sealed class ImageFileException(string message) : Exception(message) { 
 internal static class ImageFiles
 {
     private const int MaxDataUrlChars = 20_971_520;
+    private static readonly Lock LargeDecode = new();
 
-    public static SourceImage Load(string path)
+    public static string[] ListImages(string directory)
+    {
+        try
+        {
+            var options = new EnumerationOptions
+            {
+                IgnoreInaccessible = false,
+                AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Hidden | FileAttributes.System
+            };
+            return Directory.EnumerateFiles(Path.GetFullPath(directory), "*", options)
+                .Where(path => !Path.GetFileName(path).StartsWith('.') &&
+                    Path.GetExtension(path).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".webp")
+                .Where(IsRegularFile)
+                .Order(StringComparer.OrdinalIgnoreCase).ThenBy(path => path, StringComparer.Ordinal)
+                .ToArray();
+        }
+        catch (Exception)
+        {
+            throw new ImageFileException("Could not read the folder. Check access or choose another folder.");
+        }
+    }
+
+    // Linux directory enumeration includes special files. Opening a named pipe can block indefinitely.
+    [StructLayout(LayoutKind.Explicit, Size = 256)]
+    private struct Statx { [FieldOffset(28)] public ushort Mode; }
+
+    [DllImport("libc", EntryPoint = "statx")]
+    private static extern int StatAt(int directory, string path, int flags, uint mask, out Statx status);
+
+    private static bool IsRegularFile(string path)
+    {
+        const int currentDirectory = -100, noFollow = 0x100, type = 1;
+        return !OperatingSystem.IsLinux() ||
+            (StatAt(currentDirectory, path, noFollow, type, out var status) == 0 && (status.Mode & 0xf000) == 0x8000);
+    }
+
+    public static SourceImage Load(string path) =>
+        ReadFile(path, codec => Prepare(Path.GetFileName(path), codec));
+
+    public static Bitmap Thumbnail(string path, int edge) =>
+        ReadFile(path, codec => Decode(codec, edge, pixels => Preview(pixels, edge, codec.EncodedOrigin)));
+
+    public static Bitmap Thumbnail(Bitmap preview, int edge)
+    {
+        try
+        {
+            var size = preview.PixelSize;
+            return preview.CreateScaledBitmap(Fit(size.Width, size.Height, edge), BitmapInterpolationMode.MediumQuality);
+        }
+        catch (Exception) { throw new ImageFileException("Could not make a thumbnail."); }
+    }
+
+    private static T ReadFile<T>(string path, Func<SKCodec, T> read)
     {
         try
         {
             using var input = File.OpenRead(path);
             if (input.Length > 50 * 1024 * 1024)
                 throw new ImageFileException("Choose an image file of 50 MiB or less.");
-            return Prepare(Path.GetFileName(path), input);
+            using var codec = SKCodec.Create(input);
+            if (codec?.EncodedFormat is not (SKEncodedImageFormat.Png or SKEncodedImageFormat.Jpeg or SKEncodedImageFormat.Webp))
+                throw new ImageFileException("Choose a PNG, JPEG or WebP image.");
+            return read(codec);
         }
         catch (Exception ex) when (ex is not ImageFileException)
         {
@@ -41,7 +98,8 @@ internal static class ImageFiles
             using var input = new MemoryStream();
             image.Save(input, PngBitmapEncoderOptions.Default);
             input.Position = 0;
-            return Prepare("Clipboard.png", input);
+            using var codec = SKCodec.Create(input);
+            return Prepare("Clipboard.png", codec);
         }
         catch (Exception ex) when (ex is not ImageFileException)
         {
@@ -49,15 +107,14 @@ internal static class ImageFiles
         }
     }
 
-    public static Bitmap PreviewResult(byte[] png)
+    public static Bitmap PreviewResult(byte[] png, int edge = 1600)
     {
         try
         {
             using var stream = new MemoryStream(png, writable: false);
             using var codec = SKCodec.Create(stream);
             if (codec?.EncodedFormat != SKEncodedImageFormat.Png) throw new InvalidDataException();
-            using var decoded = Decode(codec);
-            return Preview(decoded);
+            return Decode(codec, edge, pixels => Preview(pixels, edge));
         }
         catch (Exception)
         {
@@ -71,37 +128,38 @@ internal static class ImageFiles
             throw new ImageFileException("Choose an image up to 50 megapixels and 16,384 pixels per side.");
     }
 
-    private static SKBitmap Decode(SKCodec codec)
+    private static T Decode<T>(SKCodec codec, int edge, Func<SKBitmap, T> consume)
     {
         var info = codec.Info;
         CheckDimensions(info.Width, info.Height);
         if (codec.FrameCount > 1)
             throw new ImageFileException("Choose a single still image.");
 
-        // Decode pixels only. No EXIF, GPS tags or embedded thumbnails are passed to the encoder.
-        var bitmap = new SKBitmap(info.Width, info.Height, SKColorType.Bgra8888,
-            info.IsOpaque ? SKAlphaType.Opaque : SKAlphaType.Premul);
-        try
+        // Ask JPEG and WebP decoders to shrink before allocating a full-size pixel buffer.
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(edge);
+        int longest = Math.Max(info.Width, info.Height);
+        var size = edge < longest ? codec.GetScaledDimensions((float)edge / longest) : info.Size;
+        T ReadPixels()
         {
+            using var bitmap = new SKBitmap(size.Width, size.Height, SKColorType.Bgra8888,
+                info.IsOpaque ? SKAlphaType.Opaque : SKAlphaType.Premul);
             if (codec.GetPixels(bitmap.Info, bitmap.GetPixels()) != SKCodecResult.Success)
                 throw new ImageFileException("Cannot decode this image. Try a fresh PNG or JPEG copy.");
-            return bitmap;
+            return consume(bitmap);
         }
-        catch
-        {
-            bitmap.Dispose();
-            throw;
-        }
+        // Some codecs require a full decode even for a thumbnail. Bound peak memory
+        // across gallery workers, source preparation and simultaneous result previews.
+        if ((long)size.Width * size.Height <= 8_000_000) return ReadPixels();
+        lock (LargeDecode) return ReadPixels();
     }
 
-    private static SourceImage Prepare(string name, Stream input)
-    {
-        using var codec = SKCodec.Create(input);
-        if (codec?.EncodedFormat is not (SKEncodedImageFormat.Png or SKEncodedImageFormat.Jpeg or SKEncodedImageFormat.Webp))
-            throw new ImageFileException("Choose a PNG, JPEG or WebP image.");
+    private static SourceImage Prepare(string name, SKCodec codec) =>
+        Decode(codec, int.MaxValue, decoded => Encode(name, codec, decoded));
 
+    private static SourceImage Encode(string name, SKCodec codec, SKBitmap decoded)
+    {
+        // Encode pixels only. No EXIF, GPS tags or embedded thumbnails are passed to the encoder.
         bool jpeg = codec.EncodedFormat == SKEncodedImageFormat.Jpeg;
-        using var decoded = Decode(codec);
         using var oriented = Orient(decoded, codec.EncodedOrigin);
         var pixels = oriented ?? decoded;
         using var data = pixels.Encode(jpeg ? SKEncodedImageFormat.Jpeg : SKEncodedImageFormat.Png, 96);
@@ -135,14 +193,21 @@ internal static class ImageFiles
         return target;
     }
 
-    private static Bitmap Preview(SKBitmap pixels)
+    private static PixelSize Fit(int width, int height, int edge)
     {
-        double scale = 1600d / Math.Max(pixels.Width, pixels.Height);
-        using var reduced = scale < 1 ? pixels.Resize(
-            new SKImageInfo(Math.Max(1, (int)Math.Round(pixels.Width * scale)),
-                Math.Max(1, (int)Math.Round(pixels.Height * scale)), pixels.ColorType, pixels.AlphaType),
-            new SKSamplingOptions(SKFilterMode.Linear)) : null;
-        var view = reduced ?? pixels;
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(edge);
+        double scale = Math.Min(1, (double)edge / Math.Max(width, height));
+        return new PixelSize(Math.Max(1, (int)Math.Round(width * scale)), Math.Max(1, (int)Math.Round(height * scale)));
+    }
+
+    private static Bitmap Preview(SKBitmap pixels, int edge = 1600, SKEncodedOrigin origin = SKEncodedOrigin.TopLeft)
+    {
+        var size = Fit(pixels.Width, pixels.Height, edge);
+        using var reduced = size.Width == pixels.Width && size.Height == pixels.Height ? null :
+            pixels.Resize(new SKImageInfo(size.Width, size.Height, pixels.ColorType, pixels.AlphaType),
+                new SKSamplingOptions(SKFilterMode.Linear)) ?? throw new InvalidDataException();
+        using var oriented = Orient(reduced ?? pixels, origin);
+        var view = oriented ?? reduced ?? pixels;
         // Avalonia copies the pixels into a separate, immutable platform bitmap.
         return new Bitmap(PixelFormat.Bgra8888, AlphaFormat.Premul, view.GetPixels(),
             new PixelSize(view.Width, view.Height), new Vector(96, 96), view.RowBytes);

@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import build
@@ -66,7 +67,7 @@ class BuildPrivacyTests(unittest.TestCase):
             package = publish.parent / "archive"
             files = build.assemble(platform, self.source, publish, fresh)
             write_archive(platform, fresh, package, files)
-            build.install(paths, fresh, package, files, "reviewed")
+            build.install(platform, paths, fresh, package, files, "reviewed")
             expected = hashlib.sha256(archive.read_bytes()).hexdigest()
             self.assertEqual(build.verify(platform, self.source, paths, "reviewed"), expected)
             with self.assertRaises(ValueError):
@@ -101,6 +102,76 @@ class BuildPrivacyTests(unittest.TestCase):
             receipt.unlink()
             with self.assertRaises(OSError):
                 build.check_existing(paths)
+
+    def prepare_upgrade(self, platform, old):
+        publish = self.publish(platform)
+        paths = build.destinations(self.root, platform)
+        fresh = publish.parent / "clean"
+        package = publish.parent / "archive"
+        legacy = dict(self.source)
+        del legacy[build.QUICK_EDIT]
+        legacy["README.md"] = b"legacy offline manual"
+        with patch.object(build, "MANUAL", tuple(k for k in build.MANUAL if k != build.QUICK_EDIT)):
+            files = build.assemble(platform, legacy, publish, fresh)
+        write_archive(platform, fresh, package, files)
+        build.install(platform, paths, fresh, package, files, old)
+        build.verify(platform, legacy, paths, old)
+        files = build.assemble(platform, self.source, publish, fresh)
+        write_archive(platform, fresh, package, files)
+        return legacy, (platform, paths, fresh, package, files, "reviewed")
+
+    def test_only_the_reviewed_manual_addition_can_upgrade_a_legacy_layout(self):
+        for platform, old in zip(("windows", "linux"), sorted(build.LEGACY_REVISIONS), strict=True):
+            legacy, args = self.prepare_upgrade(platform, old)
+            _, paths, fresh, package, files, revision = args
+            output, archive, receipt = paths
+            addition = output / "app" / build.QUICK_EDIT
+            backup = receipt.read_bytes(), build.digest(archive)
+            # Existing private files and empty destination directories block the upgrade.
+            empty = output / "app" / "synthetic-private-destination"
+            empty.mkdir()
+            with self.assertRaises(ValueError):
+                build.install(*args)
+            self.assertTrue(empty.is_dir())
+            empty.rmdir()
+            with patch.object(build, "snapshot", return_value=legacy) as read:
+                for bad in (files | {"app/extra.png": "0" * 64},
+                            {k: v for k, v in files.items() if k != "app/LICENSE"}):
+                    with self.assertRaises(ValueError):
+                        build.install(platform, paths, fresh, package, bad, revision)
+                read.assert_not_called()
+            # A receipt alone cannot approve an unrelated manual.
+            with patch.object(build, "snapshot", return_value=self.source), self.assertRaises(ValueError):
+                build.install(*args)
+            self.assertFalse(addition.exists())
+
+            def concurrent_write(revision):
+                self.assertEqual(revision, old)
+                self.private(addition)
+                return legacy
+
+            with patch.object(build, "snapshot", side_effect=concurrent_write), self.assertRaises(FileExistsError):
+                build.install(*args)
+            self.assertEqual(addition.read_bytes(), b"synthetic private data")
+            self.assertEqual(backup, (receipt.read_bytes(), build.digest(archive)))
+            addition.unlink()
+            build.verify(platform, legacy, paths, old)
+            with patch.object(build, "snapshot", return_value=legacy) as read:
+                build.install(*args)
+                read.assert_called_once_with(old)
+            self.assertEqual(addition.read_bytes(), self.source[build.QUICK_EDIT])
+            build.verify(platform, self.source, paths, revision)
+
+    def test_unrecognized_receipt_cannot_gain_a_screenshot(self):
+        for platform in ("windows", "linux"):
+            old = next(iter(build.LEGACY_REVISIONS))
+            legacy, args = self.prepare_upgrade(platform, old)
+            _, paths, *_ = args
+            receipt = paths[2]
+            receipt.write_bytes(receipt.read_bytes().replace(old.encode(), b"0" * 40))
+            with self.assertRaises(ValueError):
+                build.install(*args)
+            self.assertFalse((paths[0] / "app" / build.QUICK_EDIT).exists())
 
 
 if __name__ == "__main__":

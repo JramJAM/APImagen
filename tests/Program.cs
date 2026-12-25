@@ -13,7 +13,7 @@ using Avalonia.Threading;
 
 namespace APImagen;
 
-internal static class Program
+internal static partial class Program
 {
     private static string? captureFolder;
     private static bool isolatedClipboard;
@@ -47,8 +47,10 @@ internal static class Program
             catch (Exception failure)
             {
                 // Even an unexpected I/O exception can contain a full local path.
-                var frame = new System.Diagnostics.StackTrace(failure, true).GetFrame(0);
-                Console.Error.WriteLine($"Offline check failed in {frame?.GetMethod()?.Name} at line {frame?.GetFileLineNumber()} ({failure.GetType().Name}).");
+                var trace = new System.Diagnostics.StackTrace(failure, true);
+                Console.Error.WriteLine($"Offline check failed ({failure.GetType().Name}).");
+                foreach (var frame in trace.GetFrames().Take(5))
+                    Console.Error.WriteLine($"{frame.GetMethod()?.Name} at line {frame.GetFileLineNumber()}");
             }
             finally { stop.Cancel(); }
         });
@@ -69,6 +71,7 @@ internal static class Program
             Console.WriteLine("Passed local profile and credential tests.");
             await TestEditor(sandbox.FullName);
             Console.WriteLine("Passed offline editor workflow and layout tests.");
+            await TestQuickEdit(Path.Combine(sandbox.FullName, "quick"));
         }
         finally { sandbox.Delete(recursive: true); }
     }
@@ -229,9 +232,8 @@ internal static class Program
         };
         await editor.ApplyAsync();
         Check(mock.Calls == 2 && mock.Input != oldSource && mock.Prompt == prompt, "Second edit independent");
-        Check(editor.ApplyLabel.Text == "Retry save" && !editor.BrowseButton.IsEnabled &&
+        Check(editor.ApplyLabel.Text == "Retry save" && editor.BrowseButton.IsEnabled &&
             HasNoDestination(editor.Notice.Text) && mock.PrivateRequests, "Private save failure and retry");
-        await editor.LoadSourceAsync(() => throw new Exception("Source replacement during recovery"));
         await editor.ApplyAsync();
         Check(mock.Calls == 2 && HasNoDestination(editor.Notice.Text), "Private retry makes no new request");
         editor.SetFolder(folder);

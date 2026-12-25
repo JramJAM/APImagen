@@ -4,6 +4,14 @@
 
 Both launchers run the same `src/APImagen.csproj` on .NET 10. Avalonia renders the same windows and controls with Win32 or X11. The edit workflow, model list, request serialization, validation, orientation, preview, PNG saving and recovery code are common. SkiaSharp supplies the image codecs. Platform-specific behavior is limited to desktop integration, protected storage, appearance and packaging.
 
+## Quick Edit
+
+`QuickEdit.cs` indexes direct, visible image files. On Linux a file type check also skips special files such as named pipes. Only nearby rows get thumbnail controls. Two workers decode thumbnails and cancel stale work as the gallery scrolls. The selected image is prepared separately. Its tile shows the prepared pixels even if the file changes on disk.
+
+`EditQueue.cs` runs up to three independent edits. Each explicit submission captures its prepared bytes, MIME type, source name, prompt, options, key and save folder. The queue caps unfinished jobs at 12, including results awaiting local save recovery. Identical active source paths are blocked. Each card has its own state and file actions. Retry uses only the retained response and the current save folder. A successful save releases the response bytes. Finished cards keep small previews until cleared or the session ends.
+
+Keep imported paths, gallery contents and job history out of logs, profiles, temporary caches and packages. The app only persists the existing preferences and optional protected key. Do not use a real folder to test or demonstrate Quick Edit.
+
 ## Prerequisites
 
 Use a full Git clone, an x64 .NET 10 SDK, Python 3.11 or later, an internet connection to restore NuGet packages and Windows 11 with PowerShell 7 or an x64 Linux desktop with Bash. For Windows and Linux builds from one PC, install these tools inside a WSL 2 distribution too. Windows and Linux build intermediates are separated under `build/`. Run the commands at the repository root.
@@ -39,6 +47,8 @@ On Ubuntu 26.04 install the .NET 10 SDK, system fonts and desktop libraries incl
 ## Tests
 
 The same test executable runs on each platform. It uses temporary profiles, generated fixtures and injected HTTP handlers. It never needs a real key, images or API billing.
+
+The Quick Edit tests hold three mock requests open, release them out of order, change inputs while queued, simulate a rejected request and a separate failed save, and verify the exact bytes and location of each result. They exercise disabled duplicates, rapid selections, close protection, a scrolling gallery of 251 entries, and thumbnail replacement after a file changes. Capture all three manual views from the disposable editor. Review the filenames, badge and card contents, prompt, settings and destination before approving the images.
 
 ```sh
 dotnet restore tests/APImagen.Tests.csproj --locked-mode
@@ -76,7 +86,9 @@ The folders are `dist/windows/JAM APImagen/` and `dist/linux/JAM APImagen/`. The
 
 Verify on the same platform with the same Python and compression library that built the archive. The checks compare the commit, inventory, exact bytes, archive metadata and help files. Only transfer verified archives. Compare their SHA-256 hashes after any copy or rename. For a requested release, verify both platforms against the same reviewed commit, inspect each extracted package outside the source tree and verify the published downloads. Never upload a build directory, receipt or test capture folder.
 
-Both apps include the .NET runtime. The Windows executable extracts native dependencies in the user’s temporary area. The Linux launcher resolves its own directory and starts the native executable under `app/`. Preserve both Linux executable bits when transferring the folder. Check the editor, License window, app/LICENSE, app/THIRD-PARTY-NOTICES.txt and both manual images using an isolated profile.
+The two reviewed commits with earlier screenshot approvals retain those exact pins for history checks only. Upgrading their verified distributions permits one additional manual image, `docs/screenshots/quick-edit.png`. The installer creates it exclusively and refuses an unrecognized file or a modified distribution.
+
+Both apps include the .NET runtime. The Windows executable extracts native dependencies in the user’s temporary area. The Linux launcher resolves its own directory and starts the native executable under `app/`. Preserve both Linux executable bits when transferring the folder. Check the editor, License window, app/LICENSE, app/THIRD-PARTY-NOTICES.txt and all three manual images using an isolated profile.
 
 ## API contract
 

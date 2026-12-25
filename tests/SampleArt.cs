@@ -4,6 +4,116 @@ namespace APImagen;
 
 internal static class SampleArt
 {
+    public static readonly string[] SceneNames =
+        ["Alpine Lake", "Beacon Bay", "Coral Dunes", "Island Breeze", "Mist Falls", "Sky Valley"];
+
+    // Matched pairs for the offline gallery. Only the palette changes between the two views.
+    public static byte[] Series(int index, bool sunset)
+    {
+        if (index == 0) return Landscape(sunset);
+        using var bitmap = new SKBitmap(800, 600, SKColorType.Bgra8888, SKAlphaType.Opaque);
+        using var canvas = new SKCanvas(bitmap);
+        using var paint = new SKPaint { IsAntialias = true };
+        SKColor Ink(string pair) => SKColor.Parse(pair.Split('/')[sunset ? 1 : 0]);
+        void Layer(string color, string path, string? bottom = null)
+        {
+            using var shape = SKPath.ParseSvgPathData(path);
+            using var wash = bottom == null ? null : SKShader.CreateLinearGradient(
+                new(0, shape.Bounds.Top), new(0, shape.Bounds.Bottom),
+                [Ink(color), Ink(bottom)], [0, 1], SKShaderTileMode.Clamp);
+            paint.Shader = wash;
+            paint.Color = Ink(color);
+            canvas.DrawPath(shape, paint);
+            paint.Shader = null;
+        }
+
+        const string deep = "093D4D/221947", middle = "167585/583975", far = "70BFC7/B875AD";
+        const string cream = "FFFBE3/FFE6BA", red = "F74E30/FB5764", gold = "FFC247/FFA36F";
+        var (sunX, sunY) = index switch
+        {
+            1 => (244, 242), 2 => (497, 213), 3 => (317, 255), 4 => (416, 142), 5 => (602, 223),
+            _ => throw new ArgumentOutOfRangeException(nameof(index))
+        };
+        Layer(index == 2 ? "268BC1/4E2B85" : "0877B9/39296F", "M0 0 H800 V228 H0 Z", "82E3EC/C77ABD");
+        Layer("82E3EC/C77ABD", "M0 228 H800 V600 H0 Z", "FFF4C5/FFB37F");
+        paint.Color = Ink("FFF7C8/FFE7AC").WithAlpha(40);
+        canvas.DrawCircle(sunX, sunY, 121, paint);
+        paint.Color = Ink("FFF7C8/FFE7AC");
+        canvas.DrawCircle(sunX, sunY, 88, paint);
+        Layer("E6FCF4/FFC0A9", "M0 142 L75 127 Q120 93 176 123 L278 136 130 137 92 145 H0 Z " +
+            "M478 104 L620 90 Q660 70 703 88 L800 67 V98 L695 95 628 107 Z");
+
+        void Sea(int horizon)
+        {
+            Layer("5DE7D3/F9ABAF", $"M0 {horizon} H800 V600 H0 Z", "006389/473080");
+            var wave = new Random(22);
+            for (int i = 0; i < 215; i++)
+            {
+                int y = wave.Next(horizon, 600), x = wave.Next(800);
+                bool lit = Math.Abs(x - sunX) < wave.Next(15, 90);
+                paint.Color = lit ? Ink(cream).WithAlpha(190) : Ink(i % 2 == 0 ? deep : cream).WithAlpha(56);
+                canvas.DrawOval(x, y, wave.Next(6, 45), (y - horizon) / 95f + .6f, paint);
+            }
+        }
+
+        switch (index)
+        {
+            case 1: // A striped lighthouse on a rocky headland.
+                Layer(far, "M0 219 L90 257 154 315 191 308 321 362 478 348 800 227 V380 H0 Z");
+                Sea(375);
+                Layer(deep, "M503 365 L529 132 H599 L626 365 Z M504 142 H624 V156 H504 Z M522 138 V83 H606 V138 Z");
+                Layer(cream, "M509 365 L533 156 H592 L615 365 Z M531 132 V90 H597 V132 Z");
+                Layer(red, "M506 84 L564 44 622 84 Z M527 208 H598 L604 256 H521 Z M515 307 H609 L615 358 H509 Z");
+                Layer(deep, "M560 82 H568 V134 H560 Z M554 267 H574 V294 H554 Z M554 167 H574 V193 H554 Z");
+                Layer("54AF77/BA668D", "M295 434 L425 354 507 345 663 348 800 298 V600 H457 Z");
+                Layer(deep, "M143 600 L206 537 344 484 401 390 523 369 612 422 800 336 V600 Z");
+                Layer(middle, "M206 537 L344 484 401 390 523 369 428 446 389 528 Z M612 422 L800 336 667 452 630 526 Z");
+                break;
+            case 2: // Sandstone towers and wind-carved dunes.
+                Layer("CA6451/98507F", "M0 287 L111 271 143 195 155 189 169 118 260 118 276 249 321 270 369 333 " +
+                    "572 310 626 262 640 200 680 200 714 298 800 256 V500 H0 Z");
+                Layer("F89B53/FC8D85", "M260 118 L276 249 321 270 369 333 232 297 248 239 Z M640 200 L654 272 714 298 680 200 Z");
+                Layer("FFDA70/FFAB84", "M0 304 Q156 290 424 402 L800 310 V600 H0 Z", "DF5730/8D3969");
+                Layer("FFBF4E/FF8D74", "M0 464 Q232 437 445 355 Q640 280 800 343 V600 H0 Z", "ED643A/A33973");
+                Layer("C44438/74346E", "M0 464 Q232 437 445 355 Q511 331 569 321 Q265 469 800 515 V600 H0 Z");
+                Layer("7B3038/351F55", "M0 422 Q302 443 473 600 H0 Z M438 600 Q634 490 800 458 V600 Z");
+                break;
+            case 3: // The beach curves around a turquoise lagoon.
+                Layer(far, "M0 264 L111 286 158 331 283 368 H0 Z M800 224 L640 292 602 281 467 367 H800 Z");
+                Sea(365);
+                Layer("FFDE87/FFA997", "M800 402 Q579 450 684 476 Q760 497 364 520 Q118 540 92 600 H800 Z");
+                Layer(deep, "M645 567 Q654 338 501 175 Q688 329 691 567 Z M314 600 Q579 517 800 518 V600 Z");
+                Layer("075752/36235B", "M510 178 Q368 66 221 224 Q334 174 369 185 L404 162 399 176 Q449 162 510 178 " +
+                    "Q362 177 364 345 L411 270 415 275 Q438 213 510 178 Q480 215 500 305 Q536 236 510 178 " +
+                    "Q629 192 725 281 Q682 150 510 178 Q666 105 779 150 Q668 49 510 178 " +
+                    "Q557 88 637 46 Q520 33 510 178 Q471 27 327 47 Q435 81 510 178 Z");
+                break;
+            case 4: // Cascades framed by cliffs and spray.
+                Layer(far, "M0 74 L158 140 209 113 393 265 482 234 625 104 800 176 V450 H0 Z");
+                Layer(middle, "M0 164 L278 218 552 218 800 118 V480 H0 Z", deep);
+                Sea(447);
+                Layer("FFFEFA/FFE6CE", "M288 218 H541 Q520 324 563 461 H248 Q300 339 288 218 Z", "93FAF6/DEA5EC");
+                Layer("3BC7D3/AE78C6", "M305 218 L323 369 360 218 Z M445 218 L493 420 486 218 Z M400 218 L390 312 380 218 Z");
+                Layer("1BA278/92559C", "M0 84 L200 164 255 296 224 333 270 448 H0 Z M800 47 L623 107 565 240 634 434 H800 Z", deep);
+                Layer(cream, "M164 466 Q204 418 252 436 Q266 386 345 426 Q406 380 452 431 Q575 399 639 466 Z");
+                Layer(deep, "M0 261 L110 340 184 493 326 600 H0 Z M800 265 L704 384 703 454 544 600 H800 Z");
+                break;
+            case 5: // A striped balloon drifts above rolling fields.
+                Layer(far, "M0 216 L204 285 324 242 476 336 664 283 800 316 V600 H0 Z");
+                Layer("78C770/B86997", "M0 324 Q162 261 519 450 L800 320 V600 H0 Z");
+                Layer("FFCA4B/F69389", "M0 518 Q412 464 600 367 Q734 307 800 328 V600 H0 Z", "E07924/8D4381");
+                Layer(middle, "M0 370 Q267 382 647 600 H0 Z");
+                Layer(deep, "M800 408 Q565 431 268 600 H800 Z M289 336 H337 L328 381 H298 Z");
+                Layer(red, "M280 341 C236 285 150 234 169 148 C197 6 429 6 457 148 C476 234 390 285 346 341 Z");
+                Layer(cream, "M294 341 C239 248 168 79 313 42 C235 117 294 279 306 341 Z " +
+                    "M332 341 C387 248 458 79 313 42 C391 117 332 279 320 341 Z");
+                Layer(gold, "M306 341 C294 279 235 117 313 42 C391 117 332 279 320 341 Z");
+                break;
+        }
+        using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+        return png.ToArray();
+    }
+
     // Paired offline fixtures. Share all geometry and keep each layer's randomness independent.
     public static byte[] Landscape(bool twilight)
     {

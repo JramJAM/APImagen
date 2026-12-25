@@ -12,11 +12,39 @@ from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from privacy import manifest_paths
+from privacy import IMAGES, LEGACY_IMAGES, LEGACY_REVISIONS, manifest_paths
 
 MANIFEST = "packaging/publication.sha256"
 PRIVATE_NAME = "synthetic-private-filename"
 PRIVATE_DATA = b"synthetic-private-contents"
+
+
+class ImageApprovalTests(unittest.TestCase):
+    @staticmethod
+    def manifest(images):
+        return "".join(f"{digest}  {name}\n" for name, digest in sorted(images.items())).encode()
+
+    def test_legacy_approval_is_bound_to_the_exact_two_commits(self):
+        old = self.manifest(LEGACY_IMAGES)
+        current = self.manifest(IMAGES)
+        self.assertEqual(len(LEGACY_REVISIONS), 2)
+        for commit in LEGACY_REVISIONS:
+            self.assertEqual(manifest_paths(old, revision=commit), LEGACY_IMAGES)
+            for bad in (current, self.manifest(LEGACY_IMAGES | {
+                    "docs/screenshots/quick-edit.png": IMAGES["docs/screenshots/quick-edit.png"]})):
+                with self.assertRaises(ValueError):
+                    manifest_paths(bad, revision=commit)
+        for revision in (None, "f" * 40, "HEAD"):
+            self.assertEqual(manifest_paths(current, revision=revision), IMAGES)
+            with self.assertRaises(ValueError):
+                manifest_paths(old, revision=revision)
+            for name in IMAGES:
+                altered = IMAGES | {name: hashlib.sha256(PRIVATE_DATA).hexdigest()}
+                with self.assertRaises(ValueError):
+                    manifest_paths(self.manifest(altered), revision=revision)
+                if name.startswith("docs/") and name in LEGACY_IMAGES:
+                    with self.assertRaises(ValueError):
+                        manifest_paths(self.manifest(IMAGES | {name: LEGACY_IMAGES[name]}), revision=revision)
 
 
 class PublicationTests(unittest.TestCase):
@@ -145,7 +173,8 @@ class PublicationTests(unittest.TestCase):
         self.guard("history", "HEAD", allowed=False)
 
     def test_guard_reads_staged_blobs_even_after_worktree_is_restored(self):
-        for name in ("docs/screenshots/workspace.png", "src/Program.cs", "README.md"):
+        for name in ("docs/screenshots/workspace.png", "docs/screenshots/saved-edit.png",
+                     "docs/screenshots/quick-edit.png", "src/Program.cs", "README.md"):
             with self.subTest(name=name):
                 path = self.repo / name
                 original = path.read_bytes()
