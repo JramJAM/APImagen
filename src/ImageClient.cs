@@ -34,7 +34,8 @@ internal sealed record ImageInput(byte[] Bytes, string MimeType)
 
 internal sealed class ImageClient : IDisposable
 {
-    public const int MaxImages = 16;
+    // APImagen limits the number of originals in a single edit.
+    public const int MaxImages = 10;
     public const int MaxDataUrlChars = 20_971_520;
     private readonly HttpClient http;
 
@@ -94,8 +95,8 @@ internal sealed class ImageClient : IDisposable
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         request.Content = new EditContent(inputs, prompt, options);
 
-        // A lost response can still represent a billed edit. Never resubmit automatically
-        // or surface response bodies, which can echo private request details.
+        // One transport attempt only. The queue owns the optional second request.
+        // Never surface response bodies, which can echo private request details.
         try
         {
             token.ThrowIfCancellationRequested();

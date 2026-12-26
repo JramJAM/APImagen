@@ -63,8 +63,8 @@ public partial class MainWindow
             LockButton.Content = lockIcon;
             AutomationProperties.SetName(LockButton, locked ? $"Unlock {name}" : $"Lock {name}");
             ToolTip.SetTip(LockButton, locked
-                ? "Unlock to deselect after the next combined edit"
-                : "Lock to keep selected after each combined edit");
+                ? "Unlock to deselect after the next batch"
+                : "Keep this image as a reference in each edit");
         }
 
         public void Show(Bitmap? bitmap, bool prepared)
@@ -89,6 +89,7 @@ public partial class MainWindow
     }
 
     private string[] gallery = [];
+    private Dictionary<string, DateTime> modified = [];
     private readonly Dictionary<int, Tile> tiles = [];
     private readonly SemaphoreSlim thumbnailSlots = new(2);
     private readonly SemaphoreSlim preparationSlot = new(1);
@@ -136,8 +137,10 @@ public partial class MainWindow
         UpdateControls();
         try
         {
-            gallery = await Task.Run(() => ImageFiles.ListImages(directory));
-            ImageCount.Text = gallery.Length == 1 ? "1 image" : $"{gallery.Length:N0} images";
+            var dates = new Dictionary<string, DateTime>();
+            gallery = await Task.Run(() => ImageFiles.ListImages(directory, dates));
+            modified = dates;
+            OrderGallery();
             SourceName.Text = gallery.Length == 0 ? "No supported images" : "Select an image";
             if (gallery.Length == 0)
                 Warn("No PNG, JPEG or WebP files found. Import a folder containing images, or browse for one file.");
@@ -156,6 +159,8 @@ public partial class MainWindow
     {
         selectionVersion++;
         ClearPicks();
+        previousSelection = null;
+        modified.Clear();
         batchMode = BatchMode.Single;
         selected = -1;
         gallery = [];
@@ -163,11 +168,47 @@ public partial class MainWindow
         SourceCanvas.IsVisible = true;
         FitHeader();
         SourceHeading.Text = "Source";
-        ImageCount.Text = "";
+        RemoveTiles();
+        Tiles.Height = 0;
+    }
+
+    private void RemoveTiles()
+    {
         Tiles.Children.Clear();
         foreach (var tile in tiles.Values) tile.Remove();
         tiles.Clear();
-        Tiles.Height = 0;
+    }
+
+    private void OrderGallery()
+    {
+        // Snapshot modification dates during import. Changing sort never reopens files.
+        var byName = gallery.Order(StringComparer.OrdinalIgnoreCase).ThenBy(path => path, StringComparer.Ordinal);
+        gallery = GallerySort.SelectedIndex switch
+        {
+            1 => byName.Reverse().ToArray(),
+            2 => byName.OrderBy(path => modified[path]).ToArray(),
+            3 => byName.OrderByDescending(path => modified[path]).ToArray(),
+            _ => byName.ToArray()
+        };
+    }
+
+    private void SortGallery(object? sender, SelectionChangedEventArgs args)
+    {
+        if (!InGallery || gallery.Length == 0) return;
+        string? single = selected >= 0 ? gallery[selected] : null;
+        OrderGallery();
+        selected = single == null ? -1 : Array.IndexOf(gallery, single);
+        var byPath = picks.ToDictionary(p => p.Path);
+        byIndex.Clear();
+        for (int i = 0; i < gallery.Length; i++)
+            if (byPath.TryGetValue(gallery[i], out var pick))
+            {
+                pick.Index = i;
+                byIndex.Add(i, pick);
+            }
+        RemoveTiles();
+        GalleryScroll.Offset = default;
+        RenderTiles();
     }
 
     private void GalleryScrolled(object? sender, ScrollChangedEventArgs e) => RenderTiles();
@@ -251,7 +292,10 @@ public partial class MainWindow
             ShowSelection(tile, index);
         };
         ShowSelection(tile, index);
-        tile.Button.Click += async (_, _) => await SelectImageAsync(index);
+        tile.Button.Click += async (_, _) =>
+        {
+            if (tiles.GetValueOrDefault(index) == tile) await SelectImageAsync(index);
+        };
         tile.Button.KeyDown += Navigate;
         tile.LockButton.KeyDown += Navigate;
         void Navigate(object? sender, KeyEventArgs e)
@@ -353,12 +397,12 @@ public partial class MainWindow
             var prepared = await Task.Run(() => ImageFiles.Load(path));
             if (version != selectionVersion) { prepared.Dispose(); return; }
             AcceptSource(prepared, path);
-            if (tiles.TryGetValue(index, out var tile)) ShowPreparedTile(tile, prepared);
+            if (tiles.TryGetValue(selected, out var tile)) ShowPreparedTile(tile, prepared);
         }
         catch (Exception ex)
         {
             if (version != selectionVersion) return;
-            if (tiles.TryGetValue(index, out var tile)) tile.Show(null, true);
+            if (tiles.TryGetValue(selected, out var tile)) tile.Show(null, true);
             SourceName.Text = Path.GetFileName(path);
             Warn(ex is ImageFileException ? ex.Message : "Cannot read this image. Choose another thumbnail.");
         }

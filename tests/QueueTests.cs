@@ -16,6 +16,25 @@ internal static partial class Program
     private const string QueuePrompt = "Make each tile a different shade of blue.";
     private const string NextPrompt = "Use a warm shade of orange.";
 
+    private abstract class TileHandler : HttpMessageHandler
+    {
+        public readonly Dictionary<string, int> Inputs = [];
+        public readonly List<byte[]> Results = [];
+
+        public void WriteTile(string path, int i)
+        {
+            using var tile = new SKBitmap(16, 8);
+            tile.Erase(new SKColor((byte)i, 45, 90));
+            using var input = tile.Encode(SKEncodedImageFormat.Png, 100);
+            File.WriteAllBytes(path, input.ToArray());
+            using var prepared = ImageFiles.Load(path);
+            Inputs.Add(Convert.ToBase64String(prepared.Bytes), i);
+            tile.Erase(new SKColor((byte)i, 120, 210));
+            using var result = tile.Encode(SKEncodedImageFormat.Png, 100);
+            Results.Add(result.ToArray());
+        }
+    }
+
     private static async Task TestLongQueue(string root)
     {
         var first = Directory.CreateDirectory(Path.Combine(root, "tiles")).FullName;
@@ -25,18 +44,7 @@ internal static partial class Program
         var profile = new LocalProfile(Path.Combine(root, "profile"), "offline-queue", destination);
         var mock = new LongQueueHandler();
         string Source(int i) => Path.Combine(i < LongCount ? first : second, $"tile-{i:00}.png");
-        using var tile = new SKBitmap(16, 8);
-        for (int i = 0; i < LongCount + StopCount; i++)
-        {
-            tile.Erase(new SKColor((byte)i, 45, 90));
-            using var input = tile.Encode(SKEncodedImageFormat.Png, 100);
-            File.WriteAllBytes(Source(i), input.ToArray());
-            using var prepared = ImageFiles.Load(Source(i));
-            mock.Inputs.Add(Convert.ToBase64String(prepared.Bytes), i);
-            tile.Erase(new SKColor((byte)i, 120, 210));
-            using var result = tile.Encode(SKEncodedImageFormat.Png, 100);
-            mock.Results.Add(result.ToArray());
-        }
+        for (int i = 0; i < LongCount + StopCount; i++) mock.WriteTile(Source(i), i);
 
         var window = new MainWindow(profile, new ImageClient(mock))
         {
@@ -46,6 +54,7 @@ internal static partial class Program
         };
         var jobs = window.Queue.Jobs;
         window.Show();
+        window.Concurrency.SelectedIndex = 2;
         static void Click(Control button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         async Task SelectAll(string folder, int count)
         {
@@ -139,6 +148,196 @@ internal static partial class Program
         Console.WriteLine("Passed long Split queue, frozen inputs, three-way overlap, full drain and stop-pending checks.");
         await TestQueueRetry(Path.Combine(root, "retry"), first, mock);
         await TestBulkRetry(Path.Combine(root, "retry-all"), first, mock);
+        await TestLiveQueue(Path.Combine(root, "live"));
+    }
+
+    private static async Task TestLiveQueue(string root)
+    {
+        var input = Directory.CreateDirectory(Path.Combine(root, "hundred")).FullName;
+        var other = Directory.CreateDirectory(Path.Combine(root, "pending")).FullName;
+        var destination = Path.Combine(root, ParentMarker, LeafMarker);
+        var profile = new LocalProfile(Path.Combine(root, "profile"), "offline-queue", destination);
+        var mock = new LiveQueueHandler();
+        string Source(int i) => Path.Combine(i < 100 ? input : other, $"tile-{i:000}.png");
+        for (int i = 0; i < 106; i++) mock.WriteTile(Source(i), i);
+        var window = new MainWindow(profile, new ImageClient(mock))
+        {
+            ShowActivated = false, ShowInTaskbar = false, WindowDecorations = WindowDecorations.None,
+            WindowStartupLocation = WindowStartupLocation.Manual, Position = new PixelPoint(0, 0),
+            Width = 980, Height = 710
+        };
+        var queue = window.Queue;
+        var jobs = queue.Jobs;
+        var limit = window.Concurrency;
+        var auto = window.AutoRetryButton;
+        static void Click(Control button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        async Task SelectAll(string folder, int count)
+        {
+            await window.ImportAsync(folder);
+            if (window.Mode != BatchMode.Split) Click(window.SplitButton);
+            Click(window.SelectAllButton);
+            await Until(() => window.PickCount == count && window.ApplyButton.IsEnabled);
+        }
+
+        window.Show();
+        window.Prompt.Text = QueuePrompt;
+        await SelectAll(input, 100);
+        Check(limit.ItemCount == 10 && limit.SelectedIndex == 4 && auto.IsChecked == false && mock.Order.IsEmpty,
+            "Concurrency defaults to five and automatic paid retries require opt-in");
+        var original = window.ApplyAsync();
+        await Until(() => mock.Active == 5);
+        await Settle(window);
+        double Left(Control control) => control.TranslatePoint(default, window)!.Value.X;
+        Check(limit.IsEffectivelyVisible && limit.IsEnabled && limit.Bounds.Width > 0 &&
+            Left(limit) + limit.Bounds.Width <= Left(window.ChooseButton) + 1 &&
+            auto.IsEffectivelyVisible && auto.IsEnabled && auto.Bounds.Width > 0 &&
+            Left(auto) + auto.Bounds.Width <= Left(window.RetryFailedButton) + 1 &&
+            queue.Queued == 95 && mock.Order.Order().SequenceEqual(Enumerable.Range(0, 5)),
+            "Live controls fit beside Change and Retry failed while five edits overlap");
+
+        // Lower the limit on the same dispatcher turn, before the extra preparations
+        // can send. Those jobs must wait again in their original order.
+        limit.SelectedIndex = 9;
+        limit.SelectedIndex = 4;
+        await Until(() => queue.Active == 5 && queue.Queued == 95);
+        Check(mock.Order.Count == 5 && jobs.Skip(5).All(job => job.State == EditState.Queued),
+            "Lowering during preparation prevents additional submissions");
+        auto.IsChecked = true;
+        window.Prompt.Text = NextPrompt;
+        window.Quality.SelectedIndex = 0;
+        window.SetFolder(Path.Combine(root, "alternate"));
+        mock.Finish(0);
+        await Until(() => jobs.Count == 101 && mock.Order.Contains(5));
+        mock.Finish(5);
+        await Until(() => jobs.Count == 102 && mock.Active == 5 && mock.Order.Contains(6));
+        Check(mock.Active == 5 && queue.Active == 5 && queue.Queued == 95 && queue.RetryCount == 0 &&
+            jobs[100].RetryOf == jobs[0].Number && jobs[101].RetryOf == jobs[5].Number &&
+            jobs.Skip(100).All(job => job.State == EditState.Queued) &&
+            jobs[0].RetryData == null && jobs[5].RetryData == null,
+            "Rejection and missing output append once behind waiting edits without losing a slot");
+        await window.RetryFailedAsync();
+        await window.RetryEditAsync(jobs[0]);
+        limit.SelectedIndex = 9;
+        await Until(() => mock.Active == 10);
+        Check(queue.Active == 10 && queue.Queued == 90 && jobs.Count == 102 &&
+            mock.Order.Order().SequenceEqual(Enumerable.Range(0, 12)),
+            "Increasing the live limit fills all ten slots without duplicate manual retries");
+        limit.SelectedIndex = 0;
+        foreach (int i in Enumerable.Range(1, 10).Where(i => i != 5)) mock.Finish(i);
+        await Until(() => queue.Saved == 9);
+        Check(mock.Active == 1 && mock.Order.Count == 12 && jobs[11].State == EditState.Editing &&
+            queue.Queued == 90 && queue.Stopped == 0, "Lowering the limit waits for active edits without cancellation");
+        // While job 11 holds the only slot, take the next input temporarily offline.
+        // Hold 13 until the failed preparation has been appended at the very end.
+        string moved = Path.Combine(root, "temporarily-unavailable.png");
+        File.Move(Source(12), moved);
+        mock.Finish(11);
+        await Until(() => jobs.Count == 103 && mock.Order.Contains(13));
+        Check(jobs[12].IsFailed && !jobs[12].Submitted && !mock.Order.Contains(12) &&
+            jobs[102].RetryOf == jobs[12].Number && jobs[102].State == EditState.Queued,
+            "A failed preparation gets a single retry at the tail without uploading anything");
+        File.Move(moved, Source(12));
+        mock.Finish(13);
+        await original;
+        await Until(() => !queue.Busy && queue.RetryCount == 1);
+        // Only the single-slot portion has deterministic transport arrival order.
+        Check(mock.Order.Skip(12).SequenceEqual(Enumerable.Range(13, 87).Concat([0, 5, 12])) &&
+            jobs.Count == 103 && queue.Failed == 4 && queue.Saved == 99 && jobs[102].IsSaved &&
+            File.ReadAllBytes(jobs[102].File!).SequenceEqual(mock.Results[12]) &&
+            jobs[100].CanRetry && jobs[101].IsSaved && mock.OriginalSettings &&
+            Path.GetDirectoryName(jobs[101].File) == destination &&
+            File.ReadAllBytes(jobs[101].File!).SequenceEqual(mock.Results[5]),
+            "FIFO retries keep the original inputs, prompt, settings and destination and never retry themselves");
+        await window.RetryEditAsync(jobs[100]);
+        await Until(() => jobs[103].CanRetry);
+        Check(jobs.Count == 104 && jobs[103].RetryOf == jobs[100].Number && mock.Order.Count == 103 && !queue.Busy,
+            "A failed manual retry cannot restart the automatic retry cycle");
+        await window.RetryEditAsync(jobs[103]);
+        Check(jobs.Count == 105 && jobs[104].RetryOf == jobs[103].Number && jobs[104].IsSaved &&
+            queue.Saved == 100 && queue.RetryCount == 0 && mock.Order.Count == 104 && mock.Order.Last() == 0 &&
+            Directory.GetFiles(destination).Length == 100 && mock.OriginalSettings,
+            "Manual retry remains available after the single automatic retry fails");
+
+        Click(window.ClearButton);
+        limit.SelectedIndex = 2;
+        await SelectAll(other, 6);
+        var stopping = window.ApplyAsync();
+        await Until(() => mock.Active == 3);
+        await Settle(window);
+        File.Delete(Source(103));
+        mock.Finish(100);
+        await Until(() => jobs.Count == 8 && mock.Order.Contains(104));
+        Check(jobs[6].RetryOf == jobs[0].Number && jobs[6].State == EditState.Queued &&
+            jobs[7].RetryOf == jobs[3].Number && jobs[7].State == EditState.Queued &&
+            jobs[3].IsFailed && !jobs[3].Submitted && !mock.Order.Contains(103),
+            "Transport error and missing input each append one retry");
+        Click(window.StopButton);
+        foreach (int i in new[] { 101, 102, 104 }) mock.Finish(i);
+        await stopping;
+        await Until(() => !queue.Busy);
+        Check(jobs.Count == 8 && jobs[1].IsFailed && queue.Saved == 2 && queue.Stopped == 3 &&
+            jobs.Skip(5).All(job => !job.Submitted && job.State == EditState.Stopped) && mock.Order.Count == 108,
+            "Stop pending cancels waiting retries and suppresses new ones from in-flight failures");
+
+        var blocked = Path.Combine(root, "blocked");
+        window.SetFolder(blocked);
+        auto.IsChecked = true;
+        await window.LoadSourceAsync(() => ImageFiles.Load(Source(105)));
+        var save = window.ApplyAsync();
+        await Until(() => mock.Order.Contains(105));
+        Directory.Delete(blocked);
+        File.WriteAllText(blocked, "fixture");
+        mock.Finish(105);
+        await save;
+        var unsaved = jobs[^1];
+        Check(jobs.Count == 9 && unsaved.NeedsSave && !unsaved.CanRetry && !queue.Busy,
+            "An unsaved image never triggers an automatic generation");
+        window.SetFolder(destination);
+        await window.RetrySaveAsync(unsaved);
+        Check(unsaved.IsSaved && mock.Order.Count == 109 && !queue.HasUnsaved &&
+            File.ReadAllBytes(unsaved.File!).SequenceEqual(mock.Results[105]),
+            "Retry save uses the returned image without an additional request");
+        window.Close();
+        Console.WriteLine("Passed live queue limits, 100 edits, FIFO automatic retries, stopping and save recovery.");
+    }
+
+    private sealed class LiveQueueHandler : TileHandler
+    {
+        private readonly TaskCompletionSource[] gates = Enumerable.Range(0, 106)
+            .Select(_ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).ToArray();
+        private readonly int[] attempts = new int[106];
+        private int active, changed;
+        public readonly ConcurrentQueue<int> Order = new();
+        public int Active => Volatile.Read(ref active);
+        public bool OriginalSettings => Volatile.Read(ref changed) == 0;
+        public void Finish(int index) => gates[index].SetResult();
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            using var json = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+            var body = json.RootElement;
+            string Field(string name) => body.GetProperty(name).GetString()!;
+            string url = body.GetProperty("images").EnumerateArray().Single().GetProperty("image_url").GetString()!;
+            int index = Inputs[url.Split(',')[1]];
+            if (index < 100 && (Field("prompt") != QueuePrompt || !HasNoDestination(body.GetRawText()) ||
+                new EditOptions(Field("model"), Field("quality"), Field("complexity"), Field("moderation")) != EditOptions.Default))
+                Interlocked.Exchange(ref changed, 1);
+            int attempt = Interlocked.Increment(ref attempts[index]);
+            Order.Enqueue(index);
+            Interlocked.Increment(ref active);
+            try
+            {
+                if (index is < 12 or 13 or >= 100) await gates[index].Task.WaitAsync(token);
+                if (index == 0 && attempt <= 3) return new(HttpStatusCode.BadRequest);
+                if (index == 5 && attempt == 1) return new(HttpStatusCode.OK) { Content = new StringContent("{}") };
+                if (index is 100 or 101 && attempt == 1) throw new HttpRequestException();
+                return new(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(new { data = new[] { new { b64_json = Results[index] } } }))
+                };
+            }
+            finally { Interlocked.Decrement(ref active); }
+        }
     }
 
     private static async Task TestQueueRetry(string root, string originalTiles, LongQueueHandler fixtures)
@@ -160,6 +359,7 @@ internal static partial class Program
         };
         var jobs = window.Queue.Jobs;
         window.Show();
+        window.Concurrency.SelectedIndex = 2;
         window.Prompt.Text = QueuePrompt;
         await window.ImportAsync(input);
         window.SplitButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -255,6 +455,7 @@ internal static partial class Program
         var bulk = window.RetryFailedButton;
         static void Click(Control button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         window.Show();
+        window.Concurrency.SelectedIndex = 2;
         window.Prompt.Text = QueuePrompt;
         await window.ImportAsync(input);
         Click(window.SplitButton);
@@ -356,10 +557,8 @@ internal static partial class Program
         }
     }
 
-    private sealed class LongQueueHandler : HttpMessageHandler
+    private sealed class LongQueueHandler : TileHandler
     {
-        public readonly Dictionary<string, int> Inputs = [];
-        public readonly List<byte[]> Results = [];
         public readonly ConcurrentDictionary<int, bool> Requested = new();
         private readonly TaskCompletionSource[] gates = Enumerable.Range(0, LongCount + StopCount)
             .Select(_ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).ToArray();

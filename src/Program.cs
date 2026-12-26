@@ -24,6 +24,9 @@ internal static class Program
                 using var license = typeof(Program).Assembly.GetManifestResourceStream("APImagen.License");
                 bool ready = editor.AppearanceIcon.Data != null && editor.PaletteButton.Content != null &&
                     editor.CombinedButton.Content != null && editor.SplitButton.Content != null &&
+                    editor.Concurrency.ItemCount == 10 && editor.Concurrency.SelectedIndex == 4 &&
+                    editor.AutoRetryButton.IsChecked == false && !editor.ReselectButton.IsEnabled &&
+                    editor.GallerySort.ItemCount == 4 && editor.GallerySort.SelectedIndex == 0 &&
                     editor.RotationButton.Content is Avalonia.Controls.PathIcon { Data: not null } &&
                     !editor.RotationButton.IsVisible && editor.RotationButton.IsChecked != true &&
                     !editor.ApplyButton.IsEnabled && license is { Length: > 0 };

@@ -201,7 +201,7 @@ internal static partial class Program
                 await Settle(editor);
                 Check(editor.RenderScaling == scale, "Scaled test window");
                 var logo = editor.AppLogo.TranslatePoint(default, editor)!.Value;
-                var below = logo + new Point(19, editor.AppLogo.Bounds.Height + 8);
+                var target = editor.LicenseTarget.TranslatePoint(new Point(4, 4), editor)!.Value;
                 var margin = new Point(logo.X / 2, 12);
                 byte[] Corner()
                 {
@@ -215,35 +215,37 @@ internal static partial class Program
                 }
                 editor.MouseMove(new Point(96, 62), RawInputModifiers.None);
                 var rest = Corner();
-                editor.MouseMove(below, shift);
+                editor.MouseMove(target, shift);
                 Check(rest.SequenceEqual(Corner()), "Unchanged pixels on hover");
-                editor.MouseDown(below, MouseButton.Left, shift);
+                editor.MouseDown(target, MouseButton.Left, shift);
                 Check(rest.SequenceEqual(Corner()) && !editor.OwnedWindows.Any(), "Unchanged pixels on press");
-                editor.MouseUp(below, MouseButton.Left, shift);
+                editor.MouseUp(target, MouseButton.Left, shift);
+                await Until(() => editor.OwnedWindows.Any());
                 Dismiss();
-                Click(below, RawInputModifiers.None);
-                Click(below, shift | RawInputModifiers.Control);
-                Click(below, shift | RawInputModifiers.Alt);
-                Click(below, shift, MouseButton.Right);
-                Click(below, shift, MouseButton.Middle);
+                Click(target, RawInputModifiers.None);
+                Click(target, shift | RawInputModifiers.Control);
+                Click(target, shift | RawInputModifiers.Alt);
+                Click(target, shift, MouseButton.Right);
+                Click(target, shift, MouseButton.Middle);
                 Click(margin, shift);
                 Click(logo + new Point(19, 19), shift);
                 foreach (var delta in new[] { new Point(5, 0), new Point(-5, 0), new Point(0, 5), new Point(0, -5) })
-                    Click(below + delta, shift);
-                editor.MouseDown(below, MouseButton.Left, RawInputModifiers.None);
-                editor.MouseUp(below, MouseButton.Left, shift);
-                editor.MouseDown(below, MouseButton.Left, shift);
-                editor.MouseUp(below, MouseButton.Left, RawInputModifiers.None);
-                editor.MouseDown(below, MouseButton.Left, shift);
+                    Click(target + delta, shift);
+                editor.MouseDown(target, MouseButton.Left, RawInputModifiers.None);
+                editor.MouseUp(target, MouseButton.Left, shift);
+                editor.MouseDown(target, MouseButton.Left, shift);
+                editor.MouseUp(target, MouseButton.Left, RawInputModifiers.None);
+                editor.MouseDown(target, MouseButton.Left, shift);
                 editor.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.LeftShift });
-                editor.MouseUp(below, MouseButton.Left, shift);
+                editor.MouseUp(target, MouseButton.Left, shift);
                 editor.MouseDown(margin, MouseButton.Left, shift);
-                editor.MouseUp(below, MouseButton.Left, shift);
-                editor.MouseDown(below, MouseButton.Left, shift);
+                editor.MouseUp(target, MouseButton.Left, shift);
+                editor.MouseDown(target, MouseButton.Left, shift);
                 editor.MouseUp(margin, MouseButton.Left, shift);
-                editor.MouseDown(below, MouseButton.Left, shift);
+                editor.MouseDown(target, MouseButton.Left, shift);
                 editor.MouseMove(margin, shift | RawInputModifiers.LeftMouseButton);
-                editor.MouseUp(below, MouseButton.Left, shift);
+                editor.MouseUp(target, MouseButton.Left, shift);
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
                 Check(!editor.OwnedWindows.Any(), "Reject other modifiers, buttons, nearby positions and drags");
                 bool dark = editor.Appearance.IsDark;
                 Click(editor.AppearanceButton.TranslatePoint(new Point(14, 12), editor)!.Value, RawInputModifiers.None);

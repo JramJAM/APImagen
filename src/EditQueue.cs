@@ -28,6 +28,9 @@ internal sealed class EditJob(int number, string name, string[] identities, Sour
     internal string[] Identities { get; } = identities;
     internal FailedRequest? RetryData { get; set; }
     public int RetryOf { get; init; }
+    internal bool Automatic { get; init; }
+    internal bool AutoRetryUsed { get; init; }
+    internal bool SuppressAutoRetry { get; set; }
     public int RetriedAs { get; internal set; }
     public bool IsFailed => State == EditState.Failed;
     internal bool CoolingDown { get; set; }
@@ -48,7 +51,8 @@ internal sealed class EditJob(int number, string name, string[] identities, Sour
     public bool IsBusy => State is EditState.Queued or EditState.Checking or EditState.Editing or EditState.Saving;
     public bool IsSaved => State == EditState.Saved;
     public bool IsWorking => IsBusy && State != EditState.Queued;
-    public string Title => RetryOf == 0 ? $"#{Number}   {Caption}" : $"#{Number}   Retry of #{RetryOf}  ·  {Caption}";
+    public string Title => RetryOf == 0 ? $"#{Number}   {Caption}" :
+        $"#{Number}   {(Automatic ? "Auto retry" : "Retry")} of #{RetryOf}  ·  {Caption}";
     public bool NeedsSave => State == EditState.Unsaved;
     public bool HasError => State is EditState.Failed or EditState.Unsaved;
     public string Problem { get; internal set; } = "";
@@ -104,10 +108,20 @@ internal sealed class EditJob(int number, string name, string[] identities, Sour
 }
 
 // The dispatcher owns admission, cancellation and the transition to a paid request.
-// Only three workers can cross that boundary. Pending files hold fingerprints, not pixels.
+// Pending files hold fingerprints, not pixels.
 internal sealed class EditQueue(ImageClient client) : IDisposable
 {
-    internal const int Parallelism = 3;
+    internal const int MaxParallelism = 10;
+    internal const int RecoveryLimit = 3;
+    public int Parallelism { get; private set; } = 5;
+    public bool AutoRetry { get; set; }
+
+    public void SetParallelism(int limit)
+    {
+        if (limit is < 1 or > MaxParallelism) throw new ArgumentOutOfRangeException(nameof(limit));
+        Parallelism = limit;
+        Pump();
+    }
     private static readonly StringComparer Comparison = OperatingSystem.IsWindows()
         ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
@@ -143,7 +157,9 @@ internal sealed class EditQueue(ImageClient client) : IDisposable
         }
     }
 
-    private readonly Queue<Work> waiting = [];
+    // Sequence numbers preserve FIFO even if a live limit reduction sends an
+    // unsent preparation back to its original position.
+    private readonly PriorityQueue<Work, int> waiting = new();
     private readonly HashSet<Work> running = [];
     private readonly HashSet<EditJob> saving = [];
     private readonly HashSet<EditJob> recovery = [];
@@ -167,7 +183,7 @@ internal sealed class EditQueue(ImageClient client) : IDisposable
 
     // Protect returned PNGs without writing a private cache. If the destination repeatedly
     // fails, accept new work but pause paid transfers until the user can recover a save.
-    private bool SavePaused => Unsaved >= Parallelism || Unsaved + Saving >= 2 * Parallelism;
+    private bool SavePaused => Unsaved >= RecoveryLimit || Unsaved + Saving >= Math.Max(6, Parallelism + RecoveryLimit);
     public EditJob? Latest(string id) => latest.GetValueOrDefault(id);
     public EditJob? Pending(string id) => pending.TryGetValue(id, out var jobs) ? jobs.First() : null;
     public bool CanSubmit(string id)
@@ -214,22 +230,36 @@ internal sealed class EditQueue(ImageClient client) : IDisposable
             work = new Work(job, group, [], new ImageInput(image.Bytes, image.MimeType));
         }
         Track(job);
-        waiting.Enqueue(work);
+        waiting.Enqueue(work, job.Number);
         Jobs.Add(job);
         Pump();
         return (job, group.Done);
+    }
+
+    internal static string? BatchLimit(BatchPlan plan, int count, int locked)
+    {
+        const int max = ImageClient.MaxImages;
+        if (locked > max) return $"Keep at most {max} locks. Unlock a reference first.";
+        if (plan == BatchPlan.Combined)
+            return count > max ? $"Combined Batch accepts up to {max} images together. Deselect {count - max} or use separate edits." : null;
+        if (plan == BatchPlan.Rotation && locked == 0) return "Lock at least one reference for Rotation.";
+        if (locked == max)
+            return $"Each edit fits {max} images total. Unlock or remove a reference to use at most {max - 1} locks plus one target.";
+        if (locked > 0 && count == locked) return "Select an unlocked image to edit.";
+        return null;
     }
 
     public Task SubmitBatch(BatchSource[] inputs, BatchPlan plan, Preferences settings, string key)
     {
         bool combined = plan == BatchPlan.Combined;
         bool rotation = plan == BatchPlan.Rotation;
+        if (BatchLimit(plan, inputs.Length, inputs.Count(p => p.Locked)) is string problem)
+            throw new EditException(problem);
         // Partition the frozen pick order once. A previously retained but now
         // unlocked image is a target and has the same busy guard as a Split edit.
-        SourceStamp[] references = rotation ? inputs.Where(p => p.Locked).Select(p => p.Source).ToArray() : [];
-        var targets = rotation ? inputs.Where(p => !p.Locked).ToArray() : inputs;
-        if (inputs.Length == 0 || combined && inputs.Length > ImageClient.MaxImages ||
-            rotation && (references.Length is 0 or >= ImageClient.MaxImages || targets.Length == 0) ||
+        SourceStamp[] references = combined ? [] : inputs.Where(p => p.Locked).Select(p => p.Source).ToArray();
+        var targets = combined ? inputs : inputs.Where(p => !p.Locked).ToArray();
+        if (inputs.Length == 0 ||
             inputs.Select(p => p.Source.Path).Distinct(Comparison).Count() != inputs.Length)
             throw new EditException("Check the number and order of the selected images.");
         if (targets.Any(p => !(combined && (p.Locked || p.Carried)) && !CanSubmit(p.Source.Path)))
@@ -249,13 +279,13 @@ internal sealed class EditQueue(ImageClient client) : IDisposable
                     ? $"Combined  ·  {Path.GetFileNameWithoutExtension(ids[0])} + {Path.GetFileNameWithoutExtension(ids[^1])}" +
                         (ids.Length > 2 ? $" + {ids.Length - 2} more" : "")
                     : label,
-                Description = combined || rotation
+                Description = combined || references.Length > 0
                     ? string.Join(Environment.NewLine, ids.Select((id, n) => $"{n + 1}. {Path.GetFileName(id)}"))
                     : label
             };
             Track(job);
             cards[i] = job;
-            waiting.Enqueue(new Work(job, group, sources));
+            waiting.Enqueue(new Work(job, group, sources), job.Number);
         }
         Jobs.AddRange(cards);
         Pump();
@@ -269,36 +299,41 @@ internal sealed class EditQueue(ImageClient client) : IDisposable
         EditJob[] attempts = single == null ? retryable.Values.ToArray()
             : retryable.GetValueOrDefault(single.Number) == single ? [single] : [];
         if (attempts.Length == 0) return Task.CompletedTask;
+        if (attempts.Any(job => job.Identities.Length > ImageClient.MaxImages))
+            throw new EditException($"Retry cancelled. Each edit accepts up to {ImageClient.MaxImages} images.");
         var cards = new EditJob[attempts.Length];
         var tasks = new Task[attempts.Length];
         for (int i = 0; i < attempts.Length; i++)
         {
-            var failed = attempts[i];
-            var data = failed.RetryData!;
-            var group = new Group(1, data.Settings, key);
-            var job = new EditJob(++sequence, failed.Name, failed.Identities, data.Sources.LastOrDefault())
-            {
-                RetryOf = failed.Number, Description = failed.Description, Caption = failed.Caption
-            };
-            if (failed.TemporaryThumbnail is { } preview)
-            {
-                try { job.SetPreview(null, ImageFiles.Thumbnail(preview, 208)); }
-                catch (ImageFileException) { }
-            }
-            // Consume once before raising notifications. The new card owns the retry
-            // inputs. Success, stopping and local save recovery never qualify as failures.
-            retryable.Remove(failed.Number);
-            failed.RetryData = null;
-            failed.RetriedAs = job.Number;
-            failed.Notify();
-            Track(job);
-            waiting.Enqueue(new Work(job, group, data.Sources, data.Clipboard));
-            cards[i] = job;
-            tasks[i] = group.Done;
+            (cards[i], tasks[i]) = AppendRetry(attempts[i], key, automatic: false);
+            attempts[i].Notify();
         }
         Jobs.AddRange(cards);
         Pump();
         return Task.WhenAll(tasks);
+    }
+
+    private (EditJob, Task) AppendRetry(EditJob failed, string key, bool automatic)
+    {
+        var data = failed.RetryData!;
+        var group = new Group(1, data.Settings, key);
+        var job = new EditJob(++sequence, failed.Name, failed.Identities, data.Sources.LastOrDefault())
+        {
+            RetryOf = failed.Number, Automatic = automatic, AutoRetryUsed = automatic || failed.AutoRetryUsed,
+            Description = failed.Description, Caption = failed.Caption
+        };
+        if (failed.TemporaryThumbnail is { } preview)
+        {
+            try { job.SetPreview(null, ImageFiles.Thumbnail(preview, 208)); }
+            catch (ImageFileException) { }
+        }
+        // Consume the original retry action before notifying the UI.
+        retryable.Remove(failed.Number);
+        failed.RetryData = null;
+        failed.RetriedAs = job.Number;
+        Track(job);
+        waiting.Enqueue(new Work(job, group, data.Sources, data.Clipboard), job.Number);
+        return (job, group.Done);
     }
 
     private async Task EnableRetryAsync(EditJob job)
@@ -326,15 +361,19 @@ internal sealed class EditQueue(ImageClient client) : IDisposable
     {
         int count = 0;
         EditJob? last = null;
-        while (waiting.TryDequeue(out var work))
+        while (waiting.TryDequeue(out var work, out _))
         {
             last = work.Job;
             SetState(last, EditState.Stopped, notify: false);
             work.Group.Finish();
             count++;
         }
+        // A generation already on the wire may finish after Stop pending.
+        // It must not repopulate the queue on failure.
+        foreach (var job in saving) job.SuppressAutoRetry = true;
         foreach (var work in running)
         {
+            work.Job.SuppressAutoRetry = true;
             if (work.Job.Submitted || work.Stop) continue;
             work.Stop = true;
             last = work.Job;
@@ -351,9 +390,9 @@ internal sealed class EditQueue(ImageClient client) : IDisposable
         if (!job.IsBusy && !job.NeedsSave) Untrack(job);
         if (state == EditState.Saved) Saved++;
         if (state == EditState.Stopped) Stopped++;
-        if (state == EditState.Failed)
+        if (state == EditState.Failed) Failed++;
+        if (state == EditState.Failed && job.RetryData != null)
         {
-            Failed++;
             if (job.RetryOf == 0) retryable.Add(job.Number, job);
             else
             {
@@ -366,10 +405,17 @@ internal sealed class EditQueue(ImageClient client) : IDisposable
         if (notify) Changed?.Invoke(job);
     }
 
-    private async Task<byte[]> RequestAsync(Work work)
+    private async Task<byte[]?> RequestAsync(Work work)
     {
         var images = await Task.Run(work.Prepare);
         if (work.Stop) throw new OperationCanceledException();
+        if (running.Count(w => w.Job.Submitted) >= Parallelism || SavePaused)
+        {
+            running.Remove(work);
+            waiting.Enqueue(work, work.Job.Number);
+            SetState(work.Job, EditState.Queued);
+            return null;
+        }
         work.Job.Submitted = true;
         SetState(work.Job, EditState.Editing);
         var settings = work.Group.Settings;
@@ -380,9 +426,11 @@ internal sealed class EditQueue(ImageClient client) : IDisposable
     {
         var job = work.Job;
         SetState(job, EditState.Checking);
+        bool deferred = false;
         try
         {
             job.UnsavedPng = await RequestAsync(work);
+            if (job.UnsavedPng == null) { deferred = true; return; }
             running.Remove(work);
             saving.Add(job);
             SetState(job, EditState.Saving);
@@ -397,13 +445,18 @@ internal sealed class EditQueue(ImageClient client) : IDisposable
             else
             {
                 job.RetryData = work.ForRetry();
+                if (AutoRetry && !job.AutoRetryUsed && !job.SuppressAutoRetry)
+                {
+                    var (retry, _) = AppendRetry(job, work.Group.Key, automatic: true);
+                    Jobs.Add(retry);
+                }
                 SetState(job, EditState.Failed, ex is EditException or ImageFileException
                     ? ex.Message : "The edit could not finish. Check your API usage before trying again.");
             }
         }
         finally
         {
-            work.Group.Finish();
+            if (!deferred) work.Group.Finish();
             Pump();
         }
     }

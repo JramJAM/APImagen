@@ -46,6 +46,8 @@ internal static partial class Program
             Width = 1216, Height = 944
         };
         window.Show();
+        Check(window.Concurrency.SelectedIndex == 4 && window.Queue.Parallelism == 5, "Five simultaneous edits by default");
+        window.Concurrency.SelectedIndex = 2;
         const string instruction = "Turn the daylight into a lavender sunset. Add peach highlights and deep violet shadows. Keep the composition and shapes of each scene.";
         window.Prompt.Text = instruction;
         await window.ImportAsync(input);

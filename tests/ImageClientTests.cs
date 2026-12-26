@@ -119,10 +119,10 @@ internal static class ImageClientTests
             }
         }
 
-        var all = Enumerable.Range(0, 16).Select(i => new ImageInput([(byte)i], "image/png")).ToArray();
+        var all = Enumerable.Range(0, 10).Select(i => new ImageInput([(byte)i], "image/png")).ToArray();
         await Submit(all);
         using (var json = JsonDocument.Parse(handler.Body))
-            Check(json.RootElement.GetProperty("images").GetArrayLength() == 16, "All 16 inputs fit in one request");
+            Check(json.RootElement.GetProperty("images").GetArrayLength() == 10, "All ten inputs fit in one request");
 
         var first = all[0];
         var invalid = new ImageInput([1], "unsupported");

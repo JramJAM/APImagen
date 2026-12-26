@@ -32,7 +32,7 @@ internal static class ImageFiles
 {
     private static readonly Lock LargeDecode = new();
 
-    public static string[] ListImages(string directory)
+    public static string[] ListImages(string directory, Dictionary<string, DateTime>? modified = null)
     {
         try
         {
@@ -41,10 +41,15 @@ internal static class ImageFiles
                 IgnoreInaccessible = false,
                 AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Hidden | FileAttributes.System
             };
-            return Directory.EnumerateFiles(Path.GetFullPath(directory), "*", options)
-                .Where(path => !Path.GetFileName(path).StartsWith('.') &&
-                    Path.GetExtension(path).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".webp")
-                .Where(IsRegularFile)
+            return new DirectoryInfo(directory).EnumerateFiles("*", options)
+                .Where(file => !file.Name.StartsWith('.') &&
+                    file.Extension.ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".webp")
+                .Where(file => IsRegularFile(file.FullName))
+                .Select(file =>
+                {
+                    modified?.Add(file.FullName, file.LastWriteTimeUtc);
+                    return file.FullName;
+                })
                 .Order(StringComparer.OrdinalIgnoreCase).ThenBy(path => path, StringComparer.Ordinal)
                 .ToArray();
         }

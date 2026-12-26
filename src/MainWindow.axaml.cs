@@ -101,6 +101,21 @@ public partial class MainWindow : Window
         Configure(Quality, EditOptions.Qualities, settings.Options.Quality);
         Configure(Complexity, EditOptions.Complexities, settings.Options.Complexity);
         Configure(Moderation, EditOptions.Moderations, settings.Options.Moderation);
+        GallerySort.SelectionChanged += SortGallery;
+        Concurrency.ItemsSource = Enumerable.Range(1, EditQueue.MaxParallelism).ToArray();
+        Concurrency.SelectedIndex = queue.Parallelism - 1;
+        Concurrency.SelectionChanged += (_, _) =>
+        {
+            if (Concurrency.SelectedItem is not int limit) return;
+            queue.SetParallelism(limit);
+            UpdateControls();
+        };
+        AutoRetryButton.IsCheckedChanged += (_, _) =>
+        {
+            queue.AutoRetry = AutoRetryButton.IsChecked == true;
+            UpdateControls();
+        };
+        DisableAutoRetry.Click += (_, _) => AutoRetryButton.IsChecked = false;
         foreach (var box in new[] { Model, Quality, Complexity, Moderation })
             box.SelectionChanged += (_, _) => { retainedOnly = false; UpdateControls(); };
         Prompt.Text = settings.Prompt;
@@ -195,22 +210,14 @@ public partial class MainWindow : Window
         RetryFailedButton.IsEnabled = queue.RetryCount > 0;
         int issues = queue.Unsaved + queue.RetryCount;
         JobCount.Text = total == 0 ? "" : $"{total:N0}  ·  {queue.Active} active  ·  {queue.Queued:N0} queued";
-        Summary.Text = total == 0 ? "Up to 3 edits at once" : $"{queue.Saved:N0} saved" +
+        Summary.Text = total == 0 ? $"Up to {queue.Parallelism} {(queue.Parallelism == 1 ? "edit" : "edits")} at once" : $"{queue.Saved:N0} saved" +
             (queue.Stopped > 0 ? $"  ·  {queue.Stopped:N0} stopped" : "") +
             (issues == 1 ? "  ·  1 needs attention" : issues > 1 ? $"  ·  {issues:N0} need attention" : "");
         ToolTip.SetTip(Summary, Summary.Text);
-        PauseNotice.IsVisible = queue.Queued > 0 && queue.Unsaved >= EditQueue.Parallelism;
+        PauseNotice.IsVisible = queue.Queued > 0 && queue.Unsaved >= EditQueue.RecoveryLimit;
+        AutoRetryNotice.IsVisible = queue.AutoRetry;
+        DisableAutoRetry.IsVisible = !list;
         UpdateBatchControls(count);
-    }
-
-    private void ResultsResized(object? sender, SizeChangedEventArgs e)
-    {
-        if (ResultActions == null) return;
-        bool wrap = e.NewSize.Width < 565;
-        Grid.SetRow(ResultActions, wrap ? 1 : 0);
-        Grid.SetColumn(ResultActions, wrap ? 0 : 1);
-        Grid.SetColumnSpan(ResultActions, wrap ? 2 : 1);
-        Summary.MinHeight = wrap ? 24 : 0;
     }
 
     private void PromptChanged(object? sender, TextChangedEventArgs e)
@@ -499,6 +506,8 @@ public partial class MainWindow : Window
         {
             showJobs = queue.Busy || queue.HasUnsaved;
             (current, done) = queue.Submit(source, sourceId, !InGallery, settings, profile.Key);
+            if (InGallery && source.Stamp is { } stamp)
+                previousSelection = new(BatchMode.Single, false, [new(stamp, false, false)]);
         }
         catch (Exception) { Warn("Could not prepare the edit. Try choosing the image again."); UpdateControls(); return; }
         UpdateControls();

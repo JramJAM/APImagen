@@ -59,7 +59,7 @@
       <Grid Margin="24,16,24,14">
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto" />
-          <RowDefinition />
+          <RowDefinition MinHeight="310" />
           <RowDefinition Height="Auto" />
           <RowDefinition Height="Auto" />
           <RowDefinition Height="Auto" />
@@ -109,9 +109,9 @@
                   <TextBlock x:Name="SourceHeading" Text="Source" FontWeight="SemiBold" FontSize="17" VerticalAlignment="Center" Margin="0,0,10,0" />
                   <StackPanel x:Name="BatchButtons" IsVisible="False" Orientation="Horizontal" Spacing="6">
                     <ToggleButton x:Name="SplitButton" Classes="batch" Content="Split Batch" Click="SplitClick"
-                                  ToolTip.Tip="Send a separate edit request for each selected image" />
+                                  ToolTip.Tip="Edit each unlocked image separately. Lock references to include them in every edit." />
                     <ToggleButton x:Name="CombinedButton" Classes="batch" Content="Combined Batch" Click="CombinedClick"
-                                  ToolTip.Tip="Use the selected images together in one request for one result" />
+                                  ToolTip.Tip="Use up to 10 images together in one request for one result" />
                     <ToggleButton x:Name="RotationButton" Classes="batch" IsVisible="False" Click="RotationClick"
                                   HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                                   AutomationProperties.Name="Rotation"
@@ -153,17 +153,35 @@
                             ScrollChanged="GalleryScrolled" SizeChanged="GalleryResized">
                 <Canvas x:Name="Tiles" Margin="5,5,12,5" />
               </ScrollViewer>
-              <DockPanel Grid.Row="2" x:Name="SourceFooter" Margin="14,0" MinHeight="46">
-                <TextBlock x:Name="ImageCount" DockPanel.Dock="Right" Classes="secondary" Margin="12,0,0,0" />
-                <TextBlock x:Name="Dimensions" DockPanel.Dock="Right" Classes="secondary" Margin="10,0,0,0" />
-                <TextBlock x:Name="SourceName" Classes="secondary" Text="PNG, JPEG or WebP" />
-              </DockPanel>
-              <DockPanel Grid.Row="2" x:Name="BatchFooter" Margin="12,0" MinHeight="46" IsVisible="False">
-                <Button DockPanel.Dock="Right" Content="Single edit" x:Name="SingleButton" Click="SingleClick" ToolTip.Tip="Return to choosing one image at a time" />
-                <Button DockPanel.Dock="Right" Content="Clear" x:Name="ClearSelectionButton" Click="ClearSelectionClick" Margin="6,0" ToolTip.Tip="Clear this selection" />
-                <Button DockPanel.Dock="Right" x:Name="SelectAllButton" Content="Select all" Click="SelectAllClick" ToolTip.Tip="Select every image in the gallery without sending any edits" />
-                <TextBlock x:Name="SelectionInfo" Classes="secondary" TextWrapping="Wrap" />
-              </DockPanel>
+              <StackPanel Grid.Row="2">
+                <DockPanel x:Name="GalleryTools" IsVisible="False" Margin="12,6,12,0" MinHeight="34">
+                  <ComboBox x:Name="GallerySort" Width="174" SelectedIndex="0" Margin="0,0,10,0"
+                            AutomationProperties.Name="Sort gallery by name or date modified"
+                            ToolTip.Tip="Sort by name or date modified. The selection order stays the same.">
+                    <ComboBoxItem Content="Name · A to Z" />
+                    <ComboBoxItem Content="Name · Z to A" />
+                    <ComboBoxItem Content="Date · Oldest first" />
+                    <ComboBoxItem Content="Date · Newest first" />
+                  </ComboBox>
+                  <TextBlock x:Name="SelectionInfo" Classes="secondary" TextWrapping="Wrap" HorizontalAlignment="Right" />
+                </DockPanel>
+                <DockPanel Margin="12,0" MinHeight="46">
+                  <WrapPanel DockPanel.Dock="Right" x:Name="GalleryActions" IsVisible="False" VerticalAlignment="Center">
+                    <Button x:Name="ReselectButton" Content="Reselect" Click="ReselectClick" Margin="0,4,0,4" Padding="9,6"
+                            ToolTip.Tip="Restore the last submitted selection, order and locks in this gallery without sending edits" />
+                    <Button x:Name="SelectAllButton" Content="Select all" Click="SelectAllClick" Margin="6,4,0,4" Padding="9,6"
+                            ToolTip.Tip="Select every image in the gallery without sending any edits" />
+                    <Button x:Name="ClearSelectionButton" Content="Clear" Click="ClearSelectionClick" Margin="6,4,0,4" Padding="9,6"
+                            ToolTip.Tip="Clear this selection" />
+                    <Button x:Name="SingleButton" Content="Single edit" Click="SingleClick" Margin="6,4,0,4" Padding="9,6"
+                            ToolTip.Tip="Return to choosing one image at a time" />
+                  </WrapPanel>
+                  <DockPanel x:Name="SourceFooter">
+                    <TextBlock x:Name="Dimensions" DockPanel.Dock="Right" Classes="secondary" Margin="10,0" />
+                    <TextBlock x:Name="SourceName" Classes="secondary" Text="PNG, JPEG or WebP" />
+                  </DockPanel>
+                </DockPanel>
+              </StackPanel>
             </Grid>
           </Border>
           <Border Grid.Column="2" Classes="panel">
@@ -272,18 +290,22 @@
                     </ListBox.ItemTemplate>
                 </ListBox>
               </Grid>
-              <Grid Grid.Row="2" Margin="12,0,10,0" MinHeight="46" RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto"
-                    SizeChanged="ResultsResized">
-                <TextBlock x:Name="Summary" Classes="secondary" Margin="0,0,6,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                <WrapPanel x:Name="ResultActions" HorizontalAlignment="Right" Grid.Column="1" MinHeight="46" VerticalAlignment="Center">
-                  <Button x:Name="StopButton" Click="StopClick" Content="Stop pending" Margin="0,6,6,6" Padding="9,6"
-                          ToolTip.Tip="Stop all unsent requests. Already submitted edits will finish." />
+              <StackPanel Grid.Row="2" Margin="12,6,10,0">
+                <DockPanel MinHeight="24">
+                  <Button x:Name="StopButton" DockPanel.Dock="Right" Click="StopClick" Content="Stop pending" Padding="9,5"
+                          ToolTip.Tip="Stop unsent requests. Edits already sent will finish without automatic retries." />
+                  <TextBlock x:Name="Summary" Classes="secondary" Margin="0,0,6,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                </DockPanel>
+                <WrapPanel x:Name="ResultActions" HorizontalAlignment="Right" MinHeight="46" VerticalAlignment="Center">
+                  <CheckBox x:Name="AutoRetryButton" Content="Auto retry" IsChecked="False" Margin="0,6,12,6" VerticalAlignment="Center"
+                            AutomationProperties.HelpText="Allow one more paid request per failed edit at the end of the queue."
+                            ToolTip.Tip="Allow one extra paid request per failed edit, including rejections. Retries go to the end of the queue. Use Stop pending to cancel queued retries." />
                   <Button x:Name="RetryFailedButton" Click="RetryFailedClick" Content="Retry failed (0)" Margin="0,6,6,6" Padding="9,6"
                           ToolTip.Tip="Append a new paid request for each eligible failed edit, in queue order. API charges apply." />
                   <Button x:Name="ClearButton" Content="Clear finished" Click="ClearClick" Margin="0,6" Padding="9,6"
                           ToolTip.Tip="Remove saved, stopped and failed cards, including their retry actions. Your files stay on disk." />
                 </WrapPanel>
-              </Grid>
+              </StackPanel>
             </Grid>
             </Grid>
           </Border>
@@ -339,6 +361,11 @@
           </Grid>
         </Grid>
         <StackPanel Grid.Row="3">
+          <DockPanel x:Name="AutoRetryNotice" IsVisible="False" Margin="0,10,0,0">
+            <Button x:Name="DisableAutoRetry" DockPanel.Dock="Right" Content="Turn off auto retry" Padding="9,4" Margin="10,0,0,0" />
+            <TextBlock Classes="secondary" TextWrapping="Wrap"
+                       Text="Auto retry is on. A failed edit can incur one extra API charge, even after a timeout." />
+          </DockPanel>
           <TextBlock x:Name="PauseNotice" IsVisible="False" Margin="0,10,0,0" Foreground="{DynamicResource Warning}" TextWrapping="Wrap"
                      Text="Queue paused to protect unsaved results. Retry a save to continue, or stop pending edits." />
           <TextBlock x:Name="BatchProblem" IsVisible="False" Margin="0,10,0,0" Foreground="{DynamicResource Warning}" TextWrapping="Wrap" />
@@ -348,6 +375,10 @@
           <DockPanel>
             <Button x:Name="FolderButton" DockPanel.Dock="Right" Click="FolderClick" Content="Open folder" />
             <Button x:Name="ChooseButton" DockPanel.Dock="Right" Click="ChooseClick" Margin="12,0,8,0" Content="Change…" AutomationProperties.Name="Change save folder" />
+            <ComboBox x:Name="Concurrency" DockPanel.Dock="Right" Width="76"
+                      AutomationProperties.Name="Maximum concurrent edits"
+                      ToolTip.Tip="Run this many edits at once. Lowering the limit lets active requests finish." />
+            <TextBlock DockPanel.Dock="Right" Text="Parallel edits" VerticalAlignment="Center" Margin="14,0,8,0" />
             <PathIcon Data="{StaticResource FolderIcon}" />
             <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="Save to" Margin="0,0,10,0" />
             <TextBlock x:Name="FolderLabel" Classes="secondary" />

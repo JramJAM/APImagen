@@ -36,6 +36,9 @@ internal static partial class Program
         };
         var jobs = window.Queue.Jobs;
         window.Show();
+        Check(window.Concurrency.SelectedIndex == 4 && window.Concurrency.ItemCount == 10,
+            "Five concurrent edits by default with a choice of one through ten");
+        window.Concurrency.SelectedIndex = 2;
         await window.ImportAsync(files);
         await Settle(window);
         await Until(() => window.ReadyTiles == 6);
@@ -142,13 +145,19 @@ internal static partial class Program
         Click(window.CombinedButton);
         await Task.WhenAll(Enumerable.Range(0, 17).Select(window.SelectImageAsync));
         await window.ApplyAsync();
-        Check(!window.ApplyButton.IsEnabled && window.BatchProblem.Text!.Contains("16") && window.PickCount == 17,
-            "Seventeen sources blocked intact");
-        await window.SelectImageAsync(0);
-        Check(window.PickCount == 16 && window.ApplyButton.IsEnabled, "Sixteen prepared sources allowed");
+        Check(!window.ApplyButton.IsEnabled && window.BatchProblem.Text!.Contains("10") && window.PickCount == 17,
+            "Oversized Combined selection blocked intact");
+        for (int i = 16; i >= 11; i--) await window.SelectImageAsync(i);
+        await window.ApplyAsync();
+        Check(window.PickCount == 11 && !window.ApplyButton.IsEnabled && window.BatchProblem.IsVisible &&
+            jobs.Count == 5 && mock.Calls == 5, "Eleven images cannot produce a partial Combined request");
+        await window.SelectImageAsync(10);
+        Check(window.PickCount == 10 && window.ApplyButton.IsEnabled, "Ten prepared sources allowed");
         Click(window.SplitButton);
+        for (int i = 10; i < 16; i++) await window.SelectImageAsync(i);
         Check(window.ApplyButton.IsEnabled && window.PromptHint.Text!.Contains("16 paid requests") &&
-            window.Tiles.Children.OfType<ToggleButton>().All(b => !b.IsVisible), "Large Split is available without locks");
+            LockFor(0).IsChecked == false && window.Tiles.Children.OfType<ToggleButton>()
+                .Where(b => b.IsVisible).All(b => b.IsChecked == false), "Large Split starts with unlocked picks");
         Click(window.ClearSelectionButton);
         await window.SelectImageAsync(1);
         await window.SelectImageAsync(17);
@@ -171,6 +180,7 @@ internal static partial class Program
         window.Close();
         await TestLockedGroups(Path.Combine(root, "reuse"), originals, mock.Inputs);
         await RotationGallery(Path.Combine(root, "showcase"));
+        await TestGallerySelection(Path.Combine(root, "sorting"));
         await TestRotation(Path.Combine(root, "rotation"));
         Console.WriteLine("Passed ordered Combined Batch, independent Split Batch, preflight, duplicate, capacity and responsive layout checks.");
     }
@@ -195,6 +205,7 @@ internal static partial class Program
         string Label(int i) => AutomationProperties.GetName(window.Tiles.Children.OfType<Button>()
             .Where(b => b.Classes.Contains("tile")).ElementAt(i))!;
         window.Show();
+        window.Concurrency.SelectedIndex = 2;
         window.Prompt.Text = LockHandler.Instruction;
         await window.ImportAsync(Path.GetDirectoryName(paths[0])!);
         await Settle(window);
@@ -248,10 +259,16 @@ internal static partial class Program
         await Settle(window);
         var action = window.JobList.GetVisualDescendants().OfType<Button>().Single(b => b.DataContext == jobs[1] &&
             Equals(b.Content, "Retry") && b.IsVisible);
+        Rect BoundsOf(Control control) => new(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
+        var stop = BoundsOf(window.StopButton);
+        var auto = BoundsOf(window.AutoRetryButton);
+        var retryFailed = BoundsOf(window.RetryFailedButton);
+        var clear = BoundsOf(window.ClearButton);
         Check(action.IsEffectivelyVisible && action.Bounds.Width > 40 &&
-            window.StopButton.Bounds.Right <= window.RetryFailedButton.Bounds.Left &&
-            window.RetryFailedButton.Bounds.Right <= window.ClearButton.Bounds.Left &&
-            window.ClearButton.Bounds.Right <= window.ResultActions.Bounds.Width + 1 &&
+            window.AutoRetryButton.IsEffectivelyVisible && auto.Width > 0 &&
+            (stop.Right <= auto.Left || stop.Bottom <= auto.Top || auto.Bottom <= stop.Top) &&
+            auto.Right <= retryFailed.Left && retryFailed.Right <= clear.Left &&
+            clear.Right <= BoundsOf(window.ResultActions).Right + 1 &&
             window.Viewport.Extent.Width <= window.Viewport.Viewport.Width + 1,
             "Retry and result controls fit in the narrow layout");
         Capture(window, "compact-queue", output);
@@ -302,7 +319,20 @@ internal static partial class Program
         await multiple;
         Check(jobs[6].IsSaved && mock.Order.Count == 7, "Three originals in one edit");
         Click(window.SplitButton);
-        Check(!Locks().Any() && window.PickCount == 2, "Split retains picks without locks");
+        Check(Locks().Count() == 2 && Locks().All(b => b.IsChecked == false) && window.PickCount == 2,
+            "Switching to Split retains picks and releases Combined locks");
+        window.GallerySort.SelectedIndex = 1;
+        await Until(() => window.ReadyTiles == 6 && Label(0) == Path.GetFileName(paths[5]));
+        Click(window.ReselectButton);
+        await Until(() => window.Mode == BatchMode.Combined && window.PickCount == 3 && window.ApplyButton.IsEnabled);
+        Check(LockFor(4).IsChecked == false && LockFor(2).IsChecked == true && LockFor(1).IsChecked == true &&
+            Label(4).StartsWith("Selected 1 of 3") && Label(2).StartsWith("Selected 2 of 3") &&
+            Label(1).StartsWith("Selected 3 of 3") && mock.Order.Count == 7,
+            "Combined reselect restores every image and lock by identity after sorting");
+        window.GallerySort.SelectedIndex = 0;
+        await Until(() => window.ReadyTiles == 6 && Label(0) == Path.GetFileName(paths[0]));
+        Check(LockFor(3).IsChecked == true && LockFor(4).IsChecked == true, "Sorting keeps locks on the same images");
+        Click(window.SplitButton);
         Click(window.CombinedButton);
         Check(Locks().All(b => b.IsChecked == false), "Locks reset on mode change");
         Click(LockFor(3));
@@ -368,23 +398,129 @@ internal static partial class Program
         editor.Close();
     }
 
+    private static RotationHandler CreateTiles(string input, int count)
+    {
+        var mock = new RotationHandler();
+        using var tile = new SkiaSharp.SKBitmap(16, 8);
+        for (int i = 0; i < count; i++)
+        {
+            var path = Path.Combine(input, $"tile-{i:00}.png");
+            tile.Erase(new SkiaSharp.SKColor((byte)i, 45, 90));
+            using var png = tile.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+            File.WriteAllBytes(path, png.ToArray());
+            using var prepared = ImageFiles.Load(path);
+            mock.Inputs.Add(Convert.ToBase64String(prepared.Bytes), i);
+            mock.Results.Add(prepared.Bytes);
+        }
+        return mock;
+    }
+
+    private static async Task TestGallerySelection(string root)
+    {
+        var input = Directory.CreateDirectory(Path.Combine(root, "tiles")).FullName;
+        var local = new LocalProfile(Path.Combine(root, "profile"), "offline-sort", Path.Combine(root, "output"));
+        var mock = CreateTiles(input, 6);
+        mock.Release.SetResult();
+        string Name(int i) => $"tile-{i:00}.png";
+        string Source(int i) => Path.Combine(input, Name(i));
+        int[] oldest = [2, 4, 0, 5, 1, 3];
+        var firstDate = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        for (int day = 0; day < oldest.Length; day++)
+            File.SetLastWriteTimeUtc(Source(oldest[day]), firstDate.AddDays(day));
+        var window = new MainWindow(local, new ImageClient(mock))
+        {
+            ShowActivated = false, ShowInTaskbar = false, WindowDecorations = WindowDecorations.None,
+            WindowStartupLocation = WindowStartupLocation.Manual, Position = new PixelPoint(0, 0),
+            Width = 1260, Height = 986
+        };
+        var jobs = window.Queue.Jobs;
+        static void Click(Control button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Button[] Tiles() => window.Tiles.Children.OfType<Button>().Where(b => b.Classes.Contains("tile"))
+            .OrderBy(Canvas.GetTop).ThenBy(Canvas.GetLeft).ToArray();
+        async Task Sort(int index, params int[] order)
+        {
+            window.GallerySort.SelectedIndex = index;
+            await Until(() => window.ReadyTiles == 6 &&
+                Tiles().Select(b => ToolTip.GetTip(b) as string).SequenceEqual(order.Select(Name)));
+        }
+        async Task Restore()
+        {
+            Check(window.ReselectButton.IsEffectivelyVisible && window.ReselectButton.IsEnabled,
+                "Reselect available for the previous gallery submission");
+            Click(window.ReselectButton);
+            await Until(() => window.ReselectButton.IsEnabled);
+        }
+        window.Show();
+        window.Prompt.Text = RotationHandler.Instruction;
+        await window.ImportAsync(input);
+        await Settle(window);
+        Check(window.GallerySort.SelectedIndex == 0 && !window.ReselectButton.IsEnabled &&
+            window.AutoRetryButton.IsChecked == false, "Initial gallery state and retry opt-in");
+        await Sort(0, 0, 1, 2, 3, 4, 5);
+        await window.SelectImageAsync(5);
+        await Sort(1, 5, 4, 3, 2, 1, 0);
+        Check(Tiles()[0].Classes.Contains("selected") && window.SourceName.Text == Name(5) &&
+            mock.Requests.IsEmpty, "Sorting preserves the selected single source without a request");
+        await window.ApplyAsync();
+        await window.SelectImageAsync(3);
+        await Sort(2, oldest);
+        await Restore();
+        await Until(() => window.ApplyButton.IsEnabled && window.SourceName.Text == Name(5));
+        Check(window.Mode == BatchMode.Single && Tiles()[3].Classes.Contains("selected") &&
+            mock.Requests.Single() is [5] && jobs.Single().IsSaved, "Single reselect follows identity across sorts");
+
+        Click(window.SplitButton);
+        await window.SelectImageAsync(1); // 4
+        await window.SelectImageAsync(4); // 1, rejected once by the mock
+        await Sort(3, 3, 1, 5, 0, 4, 2);
+        await window.SelectImageAsync(3); // 0
+        window.UpdateLayout();
+        Check(window.ReselectButton.Bounds.Width > 0 && window.SelectAllButton.IsEffectivelyVisible &&
+            window.ReselectButton.TranslatePoint(new Point(window.ReselectButton.Bounds.Width, 0),
+                window.SelectAllButton)!.Value.X <= 0, "Reselect is left of Select all");
+        window.AutoRetryButton.IsChecked = true;
+        await window.ApplyAsync();
+        await Until(() => !window.Queue.Busy && jobs.Count == 5);
+        Check(window.PickCount == 0 && jobs.Skip(1).Select(j => j.Identities.Single())
+            .SequenceEqual(new[] { 4, 1, 0, 1 }.Select(Source)) && jobs[4].RetryOf == jobs[2].Number &&
+            jobs[4].IsSaved && mock.Requests.Count == 5, "Split order survives sorting and one automatic retry");
+        Click(window.CombinedButton);
+        await window.SelectImageAsync(0);
+        await Sort(1, 5, 4, 3, 2, 1, 0);
+        await Restore();
+        var tiles = Tiles();
+        Check(window.Mode == BatchMode.Split && window.PickCount == 3 &&
+            new[] { 1, 4, 5 }.Select((index, i) => AutomationProperties.GetName(tiles[index])!
+                .StartsWith($"Selected {i + 1} of 3")).All(marked => marked) &&
+            mock.Requests.Count == 5, "Reselect restores every Split pick in click order, not only the retry");
+
+        Click(window.ClearSelectionButton);
+        await Settle(window);
+        File.Move(Source(0), Path.Combine(root, "removed.png"));
+        await Restore();
+        Check(window.Notice.IsVisible && !window.ApplyButton.IsEnabled && window.PickCount == 0,
+            "A missing file blocks the entire restore");
+        File.Copy(Source(3), Source(0));
+        await window.SelectImageAsync(0);
+        await Restore();
+        Check(window.Notice.IsVisible && window.PickCount == 1 && Tiles()[0].Classes.Contains("selected") &&
+            jobs.Count == 5 && mock.Requests.Count == 5, "A changed file preserves current picks and sends nothing");
+        var other = Directory.CreateDirectory(Path.Combine(root, "other")).FullName;
+        File.Copy(Source(1), Path.Combine(other, Name(1)));
+        await window.ImportAsync(other);
+        Check(!window.ReselectButton.IsEnabled && window.PickCount == 0 && mock.Requests.Count == 5,
+            "An unrelated gallery cannot restore previous files by name");
+        window.Close();
+        Console.WriteLine("Passed gallery sorting, single and Split reselect, retry isolation and source-change checks.");
+    }
+
     private static async Task TestRotation(string root)
     {
         var input = Directory.CreateDirectory(Path.Combine(root, "tiles")).FullName;
         var output = Path.Combine(root, ParentMarker, LeafMarker);
         var local = new LocalProfile(Path.Combine(root, "profile"), "offline-rotation", output);
-        var mock = new RotationHandler();
+        var mock = CreateTiles(input, 19);
         string Source(int i) => Path.Combine(input, $"tile-{i:00}.png");
-        using var tile = new SkiaSharp.SKBitmap(16, 8);
-        for (int i = 0; i < 19; i++)
-        {
-            tile.Erase(new SkiaSharp.SKColor((byte)i, 45, 90));
-            using var png = tile.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
-            File.WriteAllBytes(Source(i), png.ToArray());
-            using var prepared = ImageFiles.Load(Source(i));
-            mock.Inputs.Add(Convert.ToBase64String(prepared.Bytes), i);
-            mock.Results.Add(prepared.Bytes);
-        }
         var window = new MainWindow(local, new ImageClient(mock))
         {
             ShowActivated = false, ShowInTaskbar = false, WindowDecorations = WindowDecorations.None,
@@ -407,6 +543,7 @@ internal static partial class Program
                 b.Child is TextBlock label && int.TryParse(label.Text, out _)), "Badge on every visible pick");
         }
         window.Show();
+        window.Concurrency.SelectedIndex = 2;
         window.Prompt.Text = RotationHandler.Instruction;
         await window.ImportAsync(input);
         await Settle(window);
@@ -510,6 +647,16 @@ internal static partial class Program
                     File.ReadAllBytes(jobs[i].File!).SequenceEqual(mock.Results[target])), "Queue and save association");
         }
 
+        Click(window.SplitButton);
+        Click(window.ClearSelectionButton);
+        Click(window.ReselectButton);
+        await Until(() => rotation.IsChecked == true && window.PickCount == 3 && window.ApplyButton.IsEnabled);
+        Check(window.Mode == BatchMode.Combined && FindLock(3)?.IsChecked == true && FindLock(0)?.IsChecked == true &&
+            window.Prompt.Text == "Use a warmer palette." &&
+            window.Quality.SelectedIndex == 0 && mock.Requests.Count == 11,
+            "Manual retries leave the last accepted Rotation, its target, locks and current settings intact");
+        await window.SelectImageAsync(10);
+        Check(window.PickCount == 2 && !window.ApplyButton.IsEnabled, "Reselect restored the original unlocked target");
         Click(window.ClearButton);
         window.Prompt.Text = RotationHandler.Instruction;
         window.Quality.SelectedIndex = 5;
@@ -543,7 +690,65 @@ internal static partial class Program
         Click(window.ClearButton);
         Click(window.ClearSelectionButton);
         Check(!rotation.IsVisible && rotation.IsChecked == false, "Clear resets Rotation");
-        for (int i = 0; i < 16; i++)
+        foreach (bool split in new[] { false, true })
+        {
+            if (split)
+            {
+                Click(window.SplitButton);
+                Check(!rotation.IsVisible && rotation.IsChecked == false && window.PickCount == 9,
+                    "Split clears Rotation");
+                Click(window.ClearSelectionButton);
+                Click(window.ClearButton);
+                window.GalleryScroll.Offset = default;
+                await Settle(window);
+            }
+            int[] references = [3, 0, 2, 1, 4, 5, 6, 7, 8];
+            foreach (int i in references.Append(9).Append(10))
+            {
+                await window.SelectImageAsync(i);
+                if (FindLock(i) == null)
+                {
+                    window.GalleryScroll.Offset += new Vector(0, window.GalleryScroll.Viewport.Height);
+                    await Until(() => FindLock(i) != null);
+                }
+                Lock(i);
+                if (!split && i == 3) Click(rotation);
+                if (i < 10) Check(FindLock(i)!.IsChecked == true, "Up to ten locks allowed");
+            }
+            Check(window.Notice.IsVisible && window.Notice.Text!.Contains("10") && FindLock(10)!.IsChecked == false &&
+                rotation.IsVisible == !split, "Eleventh lock refused visibly without changing modes");
+            await window.ApplyAsync();
+            Check(window.PickCount == 11 && !window.ApplyButton.IsEnabled && window.BatchProblem.Text!.Contains("9") &&
+                jobs.Count == 0, "Ten references plus a target blocked intact");
+            Lock(9);
+            if (!split) await window.SelectImageAsync(10);
+            int count = split ? 2 : 1;
+            Check(window.ApplyButton.IsEnabled && window.PromptHint.Text!.Contains($"{count} paid request"),
+                "One separate request per target with nine references");
+            await window.ApplyAsync();
+            Check(jobs.Count == count && jobs.All(j => j.IsSaved) && window.PickCount == 9 &&
+                !window.ApplyButton.IsEnabled && mock.Requests.Count == (split ? 34 : 32),
+                "Only locked references are retained and cannot submit alone");
+            for (int t = 0; t < count; t++)
+            {
+                var group = references.Append(9 + t).ToArray();
+                Check(jobs[t].Identities.SequenceEqual(group.Select(Source)) &&
+                    mock.Requests.TakeLast(count).Count(actual => actual.SequenceEqual(group)) == 1,
+                    "Nine ordered references and one target per request in both modes");
+            }
+        }
+        Click(window.CombinedButton);
+        window.GalleryScroll.Offset = default;
+        await Until(() => FindLock(0) != null);
+        Lock(0);
+        Click(rotation);
+        await window.ImportAsync(input);
+        Check(!rotation.IsVisible && rotation.IsChecked == false && window.Mode == BatchMode.Single &&
+            window.PickCount == 0 && mock.Requests.Count == 34, "Folder import resets Rotation without sending");
+        Click(window.ClearButton);
+        Click(window.CombinedButton);
+        await Settle(window);
+        for (int i = 0; i <= 10; i++)
         {
             await window.SelectImageAsync(i);
             if (FindLock(i) == null)
@@ -552,27 +757,18 @@ internal static partial class Program
                 await Until(() => FindLock(i) != null);
             }
             Lock(i);
-            if (i == 0) Click(rotation);
         }
-        await window.SelectImageAsync(16);
         await window.ApplyAsync();
-        Check(window.PickCount == 17 && !window.ApplyButton.IsEnabled && window.BatchProblem.Text!.Contains("15") &&
-            jobs.Count == 0, "Sixteen references plus a target blocked intact");
-        Lock(15);
-        await window.SelectImageAsync(16);
+        Check(FindLock(10)?.IsChecked == false && window.Notice.IsVisible && !window.ApplyButton.IsEnabled &&
+            window.PickCount == 11 && jobs.Count == 0, "Combined cannot lock or submit an eleventh source");
+        await window.SelectImageAsync(10);
         await window.ApplyAsync();
-        Check(jobs.Count == 1 && jobs[0].IsSaved && mock.Requests.Count == 32 &&
-            mock.Requests.Last().SequenceEqual(Enumerable.Range(0, 16)), "Fifteen references and one target accepted");
-        Click(window.SplitButton);
-        Check(!rotation.IsVisible && rotation.IsChecked == false && window.PickCount == 15, "Split clears Rotation");
-        Click(window.CombinedButton);
-        window.GalleryScroll.Offset = default;
-        await Until(() => FindLock(0) != null);
-        Lock(0);
-        Click(rotation);
-        await window.ImportAsync(input);
-        Check(!rotation.IsVisible && rotation.IsChecked == false && window.Mode == BatchMode.Single &&
-            window.PickCount == 0 && mock.Requests.Count == 32, "Folder import resets Rotation without sending");
+        Check(jobs.Count == 1 && jobs[0].IsSaved && window.PickCount == 10 &&
+            mock.Requests.Last().SequenceEqual(Enumerable.Range(0, 10)), "Ten locks fit one Combined edit");
+        await window.SelectImageAsync(11);
+        await window.ApplyAsync();
+        Check(window.PickCount == 11 && jobs.Count == 1 && !window.ApplyButton.IsEnabled &&
+            mock.Requests.Count == 35, "All carried locks count towards the next Combined limit");
         window.Close();
         Console.WriteLine("Passed Rotation order, badges, overlap, retries, oversized selections and per-request limits.");
     }
