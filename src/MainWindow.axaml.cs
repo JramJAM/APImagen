@@ -44,6 +44,14 @@ public partial class MainWindow : Window
         this.client = client;
         queue = new EditQueue(client);
         InitializeComponent();
+        // Use the native caption controls and drag region when the platform extends the client area.
+        ExtendClientAreaToDecorationsHint = OperatingSystem.IsWindows();
+        SizeChanged += (_, _) => FitWorkspace();
+        PropertyChanged += (_, e) =>
+        {
+            if (e.Property == IsExtendedIntoWindowDecorationsProperty || e.Property == WindowDecorationsProperty)
+                FitWorkspace();
+        };
         appearance = new Appearance(profile.ProfileDirectory);
         appearance.Changed += RefreshAppearance;
         JobList.ItemsSource = queue.Jobs;
@@ -123,6 +131,49 @@ public partial class MainWindow : Window
         UpdateControls();
     }
 
+    private void FitWorkspace()
+    {
+        bool caption = IsExtendedIntoWindowDecorations && WindowDecorations == WindowDecorations.Full;
+        CaptionSpace.Width = caption ? 144 : 0;
+        bool compact = Bounds.Width < 1030;
+        bool narrow = Bounds.Width < 840;
+        bool shortWindow = Bounds.Height < 740;
+        Shell.Classes.Set("narrow", narrow);
+        Body.ColumnDefinitions[1].MinWidth = narrow ? 282 : 310;
+        Body.MinHeight = narrow ? 584 : 490;
+        // Keep interactive rows reachable even at the minimum window size.
+        static void Wrap(Control control, bool nextRow, int column)
+        {
+            Grid.SetRow(control, nextRow ? 1 : 0);
+            Grid.SetColumn(control, nextRow ? 0 : column);
+            Grid.SetColumnSpan(control, nextRow ? column + 1 : 1);
+        }
+        Wrap(RotationButton, narrow, 1);
+        Wrap(GalleryActions, narrow, 2);
+        Wrap(ResultActions, narrow, 2);
+        Grid.SetColumnSpan(BatchButtons, narrow ? 2 : 1);
+        PromptHeading.FontSize = compact ? 24 : 30;
+        Properties.ColumnDefinitions[0].MinWidth = compact ? 96 : 117;
+        ApplyShortcut.FontSize = narrow ? 13 : compact ? 15 : 17;
+        ChargeNotice.FontSize = narrow ? 12 : 14;
+        Shell.Classes.Set("compact", compact);
+        ImportCaption.IsVisible = KeyLabel.IsVisible = Bounds.Width >= (caption ? 850 : 710);
+        ImportIcon.Margin = KeyIconView.Margin = new Thickness(0, 0, ImportCaption.IsVisible ? 8 : 0, 0);
+        Destination.Width = Math.Clamp(Bounds.Width - 620, 68, 360);
+        SourceHeading.FontSize = narrow ? 21 : compact ? 25 : 34;
+        Inspector.Margin = shortWindow || compact ? new Thickness(14, 12) : new Thickness(20, 20, 20, 56);
+        Properties.RowSpacing = shortWindow ? 8 : 16;
+        Properties.Margin = new Thickness(0, shortWindow ? 12 : 26);
+        PlanSummary.Padding = new Thickness(0, shortWindow ? 12 : 24);
+        PlanIcon.IsVisible = !compact;
+        PromptHint.FontSize = compact ? 20 : 28;
+        RequestCount.FontSize = compact ? 15 : 19;
+        ApplyButton.MinHeight = shortWindow ? 48 : 68;
+        ApplyButton.Padding = compact ? new Thickness(12, 8) : new Thickness(22, 10);
+        ApplyLabel.FontSize = compact ? 19 : 23;
+        ResultList.Height = Math.Clamp((Bounds.Height - 370) * 0.62, 150, 420);
+    }
+
     private void UpdateBackground()
     {
         if (appearance.UseMica && ActualTransparencyLevel == WindowTransparencyLevel.Mica) Background = Brushes.Transparent;
@@ -131,6 +182,41 @@ public partial class MainWindow : Window
 
     private void RefreshAppearance()
     {
+        // System Default keeps Fluent's live desktop accent. Explicit light and dark modes
+        // use the contact sheet colors. Imported palettes and high contrast take precedence.
+        bool dark = appearance.IsDark;
+        bool branded = !appearance.HighContrast && appearance.Library.Selected is "light" or "dark";
+        void ColorResource(string key, string hex)
+        {
+            if (branded) Resources[key] = new SolidColorBrush(Color.Parse(hex));
+            else Resources.Remove(key);
+        }
+        ColorResource("Workspace", dark ? "#1E2321" : "#F8F6F2");
+        ColorResource("Surface", dark ? "#171B19" : "#FFFFFF");
+        ColorResource("CanvasFill", dark ? "#242B28" : "#FAFAF9");
+        ColorResource("Divider", dark ? "#45514B" : "#C8CBC9");
+        ColorResource("SystemControlHighlightAccentBrush", dark ? "#83DBA9" : "#08652F");
+        ColorResource("SystemControlForegroundAccentBrush", dark ? "#A4EAC1" : "#004E27");
+        ColorResource("AccentButtonBackground", dark ? "#83DBA9" : "#004B29");
+        ColorResource("AccentButtonForeground", dark ? "#10251B" : "#FFFFFF");
+        ColorResource("AccentButtonBackgroundPointerOver", dark ? "#9AE9BC" : "#086338");
+        ColorResource("AccentButtonForegroundPointerOver", dark ? "#10251B" : "#FFFFFF");
+        ColorResource("AccentButtonBackgroundPressed", dark ? "#69C997" : "#003C20");
+        ColorResource("AccentButtonForegroundPressed", dark ? "#10251B" : "#FFFFFF");
+        ColorResource("ButtonBackground", dark ? "#28322D" : "#FAFAFA");
+        ColorResource("ButtonBorderBrush", dark ? "#637169" : "#BFC2C0");
+        ColorResource("ComboBoxBackground", dark ? "#242B28" : "#FFFFFF");
+        ColorResource("ComboBoxBorderBrush", dark ? "#637169" : "#919794");
+        if (appearance.HighContrast)
+        {
+            Resources["AccentButtonBackground"] = this.FindResource("SystemControlForegroundBaseHighBrush")!;
+            Resources["AccentButtonForeground"] = this.FindResource("Surface")!;
+        }
+        if (!branded && appearance.Library.Current == null)
+        {
+            // Keep secondary links readable even when the desktop accent has low contrast.
+            Resources["SystemControlForegroundAccentBrush"] = this.FindResource("SystemControlForegroundBaseHighBrush")!;
+        }
         AppearanceIcon.Data = (Geometry?)this.FindResource(appearance.IsDark ? "MoonIcon" : "SunIcon");
         AppearanceButton.IsEnabled = !appearance.HighContrast;
         string label = appearance.HighContrast ? "High contrast is active" :
@@ -197,11 +283,11 @@ public partial class MainWindow : Window
         BusyPanel.IsVisible = Progress.IsIndeterminate = working;
         OpenButton.IsEnabled = ShowButton.IsEnabled = Saved.IsVisible = current?.IsSaved == true;
         int total = queue.Jobs.Count;
-        bool list = InGallery || (total > 0 && (showJobs || current == null));
-        ResultDetail.IsVisible = !list;
-        ResultList.IsVisible = list;
-        DetailButton.IsVisible = current != null && !current.IsFailed && !InGallery;
-        HistoryButton.IsVisible = total > 1 || current?.IsFailed == true;
+        ResultList.IsVisible = showJobs;
+        ResultsToggle.IsChecked = showJobs;
+        ResultsArrow.Data = (Geometry)this.FindResource(showJobs ? "CollapseIcon" : "ExpandIcon")!;
+        DetailButton.IsVisible = showJobs && current != null && !current.IsFailed && !InGallery;
+        HistoryButton.IsVisible = !showJobs && !InGallery && total > 1;
         HistoryButton.Content = $"All ({total})";
         EmptyJobs.IsVisible = total == 0;
         ClearButton.IsEnabled = queue.Saved + queue.Failed + queue.Stopped != 0;
@@ -216,8 +302,13 @@ public partial class MainWindow : Window
         ToolTip.SetTip(Summary, Summary.Text);
         PauseNotice.IsVisible = queue.Queued > 0 && queue.Unsaved >= EditQueue.RecoveryLimit;
         AutoRetryNotice.IsVisible = queue.AutoRetry;
-        DisableAutoRetry.IsVisible = !list;
+        Activity.IsVisible = total > 0 || StopButton.IsVisible;
+        JobCount.Classes.Set("warning", issues > 0);
+        Summary.Classes.Set("warning", issues > 0);
+        ToolTip.SetTip(JobCount, JobCount.Text);
+        DisableAutoRetry.IsVisible = !showJobs;
         UpdateBatchControls(count);
+        ToolTip.SetTip(SelectionInfo, SelectionInfo.Text);
     }
 
     private void PromptChanged(object? sender, TextChangedEventArgs e)
@@ -255,7 +346,7 @@ public partial class MainWindow : Window
         RefreshBadges();
         if (queue.Busy) timer.Start();
         else timer.Stop();
-        if (job.IsFailed && !InGallery) showJobs = true;
+        if (job.HasError) showJobs = true;
         if (current == job && !InGallery)
         {
             ResultPreview.Source = job.LargePreview;
@@ -264,7 +355,8 @@ public partial class MainWindow : Window
             ProgressText.Text = job.Status + "…";
             Elapsed.Text = job.Time + " elapsed";
             if (job.HasError) Warn(job.Problem);
-            if (job.IsSaved && job.LargePreview == null) ResultHint.Text = "Preview unavailable";
+            if (job.IsFailed) ResultHint.Text = "Edit failed · See Results";
+            else if (job.IsSaved && job.LargePreview == null) ResultHint.Text = "Preview unavailable";
         }
         UpdateControls();
     }
@@ -468,7 +560,7 @@ public partial class MainWindow : Window
         ResultPreview.Source = null;
         current?.ReleaseLarge();
         current = null;
-        showJobs = false;
+        if (!queue.Busy && !queue.HasUnsaved && queue.RetryCount == 0) showJobs = false;
         ResultHint.Text = "Your edit will appear here";
         ResultName.Text = "Saves a new PNG for each edit";
         ToolTip.SetTip(ResultName, null);
@@ -504,7 +596,7 @@ public partial class MainWindow : Window
         Task done;
         try
         {
-            showJobs = queue.Busy || queue.HasUnsaved;
+            showJobs = InGallery || queue.Busy || queue.HasUnsaved || queue.RetryCount > 0;
             (current, done) = queue.Submit(source, sourceId, !InGallery, settings, profile.Key);
             if (InGallery && source.Stamp is { } stamp)
                 previousSelection = new(BatchMode.Single, false, [new(stamp, false, false)]);
@@ -539,8 +631,12 @@ public partial class MainWindow : Window
             Warn();
             int first = queue.Jobs.Count;
             Task done = queue.RetryEditsAsync(job, key);
+            if (queue.Jobs.Count > first)
+            {
+                showJobs = true;
+                ScrollToJob(first);
+            }
             UpdateControls();
-            if (queue.Jobs.Count > first) ScrollToJob(first);
             await done;
         }
         catch (EditException error) { Warn(error.Message); }
@@ -557,12 +653,19 @@ public partial class MainWindow : Window
         if (sender is Button { DataContext: EditJob job }) await RetrySaveAsync(job);
     }
 
+    private void ToggleResults(object? sender, RoutedEventArgs e)
+    {
+        showJobs = !showJobs;
+        UpdateControls();
+    }
+
     private void HistoryClick(object? sender, RoutedEventArgs e) { showJobs = true; UpdateControls(); }
     private void DetailClick(object? sender, RoutedEventArgs e) { showJobs = false; UpdateControls(); }
     private void ClearClick(object? sender, RoutedEventArgs e)
     {
         if (current is { IsBusy: false, NeedsSave: false }) ClearDetail();
         queue.ClearFinished();
+        if (queue.Jobs.Count == 0) showJobs = false;
         RefreshBadges();
         Warn();
         UpdateControls();

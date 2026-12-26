@@ -46,11 +46,11 @@ internal static partial class Program
         void CheckFit()
         {
             var actions = window.FileActions;
-            Check(Grid.GetRow(actions) == 1 || window.ModeRow.Bounds.Right <= actions.Bounds.Left + 1,
+            Check(BoundsInEditor(actions, window).Bottom <= BoundsInEditor(window.ModeRow, window).Top + 1,
                 "Batch buttons cannot overlap paste and browse");
             Check(window.CombinedButton.Bounds.Width > 90 && window.SplitButton.Bounds.Width > 65 &&
                 window.PaletteButton.Bounds.Left > window.AppearanceButton.Bounds.Left &&
-                window.ImportButton.Bounds.Left > window.PaletteButton.Bounds.Left &&
+                window.ImportButton.Bounds.Right <= window.AppearanceButton.Bounds.Left &&
                 window.Viewport.Extent.Width <= window.Viewport.Viewport.Width + 1, "Header layout");
         }
         const string splitPrompt = "Turn the bright afternoon into a lavender sunset. Keep the framing of each scene.";
@@ -60,7 +60,7 @@ internal static partial class Program
         await Task.WhenAll(new[] { 0, 1, 3, 4 }.Select(window.SelectImageAsync));
         await Settle(window);
         CheckFit();
-        Check(window.Mode == BatchMode.Split && window.PickCount == 4 && window.PromptHint.Text!.Contains("4 paid requests") &&
+        Check(window.Mode == BatchMode.Split && window.PickCount == 4 && window.RequestCount.Text!.Contains("4 paid requests") &&
             window.ApplyButton.IsEnabled && mock.Calls == 0, "Ready for four independent requests");
         var blocked = Path.Combine(root, LeafMarker);
         File.WriteAllText(blocked, "fixture");
@@ -84,10 +84,10 @@ internal static partial class Program
         await window.SelectImageAsync(2);
         await window.SelectImageAsync(1);
         await window.SelectImageAsync(1);
-        Check(window.PickCount == 3 && window.PromptHint.Text!.Contains("1 paid request") &&
+        Check(window.PickCount == 3 && window.RequestCount.Text!.Contains("1 paid request") &&
             window.ApplyButton.IsEnabled && mock.Calls == 4, "Combined order and cost");
         Click(window.SplitButton);
-        Check(window.PickCount == 3 && window.PromptHint.Text!.Contains("3 paid requests"), "Switch keeps selection");
+        Check(window.PickCount == 3 && window.RequestCount.Text!.Contains("3 paid requests"), "Switch keeps selection");
         Click(window.CombinedButton);
         ToggleButton LockFor(int index) => window.Tiles.Children.OfType<ToggleButton>().Single(b =>
             b.IsVisible && AutomationProperties.GetAutomationId(b) == $"LockImage{index}");
@@ -153,7 +153,7 @@ internal static partial class Program
         Check(window.PickCount == 16 && window.ApplyButton.IsEnabled, "Sixteen prepared sources allowed");
         Click(window.SplitButton);
         await window.SelectImageAsync(16);
-        Check(window.ApplyButton.IsEnabled && window.PromptHint.Text!.Contains("17 paid requests") &&
+        Check(window.ApplyButton.IsEnabled && window.RequestCount.Text!.Contains("17 paid requests") &&
             LockFor(0).IsChecked == false && window.Tiles.Children.OfType<ToggleButton>()
                 .Where(b => b.IsVisible).All(b => b.IsChecked == false), "Large Split starts with unlocked picks");
         Click(window.ClearSelectionButton);
@@ -375,7 +375,7 @@ internal static partial class Program
         foreach (int i in Enumerable.Range(2, 8)) await editor.SelectImageAsync(i);
         await Settle(editor);
         Check(editor.Appearance.IsDark && editor.RotationButton.IsChecked == true && editor.ApplyButton.IsEnabled &&
-            editor.PickCount == 10 && editor.PromptHint.Text!.Contains("8 paid requests") &&
+            editor.PickCount == 10 && editor.RequestCount.Text!.Contains("8 paid requests") &&
             editor.Queue.Jobs.Count == 0 && mock.Calls == 0, "Rotation gallery preview");
         Capture(editor, "rotation", output);
 
@@ -388,9 +388,9 @@ internal static partial class Program
         editor.Height = 690;
         await Settle(editor);
         Check(editor.Appearance.Library.Current?.Id == "harbor" && editor.RotationButton.IsChecked == true &&
-            editor.RotationButton.Bounds.Right <= editor.BatchButtons.Bounds.Width + 1 &&
+            BoundsInEditor(editor.CombinedButton, editor).Right <= BoundsInEditor(editor.RotationButton, editor).Left + 1 &&
             editor.BatchButtons.Bounds.Right <= editor.ModeRow.Bounds.Width + 1 &&
-            (Grid.GetRow(editor.FileActions) == 1 || editor.ModeRow.Bounds.Right <= editor.FileActions.Bounds.Left + 1) &&
+            BoundsInEditor(editor.FileActions, editor).Bottom <= BoundsInEditor(editor.ModeRow, editor).Top + 1 &&
             editor.Viewport.Extent.Width <= editor.Viewport.Viewport.Width + 1, "Compact themed Rotation controls");
         Capture(editor, "compact-rotation", output);
         editor.Close();
@@ -572,20 +572,20 @@ internal static partial class Program
         CheckBadges(true);
         Click(rotation);
         CheckBadges(false);
-        Check(window.PromptHint.Text!.Contains("1 paid request"), "Off restores standard Combined");
+        Check(window.RequestCount.Text!.Contains("1 paid request"), "Off restores standard Combined");
         Click(rotation);
         window.Width = 888;
         Click(window.AppearanceButton);
         await Settle(window);
         Check(!window.Appearance.IsDark && rotation.IsChecked == true && rotation.Bounds.Width > 0 &&
             window.SplitButton.Bounds.Right <= window.CombinedButton.Bounds.Left &&
-            window.CombinedButton.Bounds.Right <= rotation.Bounds.Left &&
-            window.ModeRow.Bounds.Width <= window.SourceHeader.Bounds.Width + 1 &&
+            BoundsInEditor(window.CombinedButton, window).Right <= BoundsInEditor(rotation, window).Left + 1 &&
+            window.ModeRow.Bounds.Width <= window.Sheet.Bounds.Width + 1 &&
             window.Viewport.Extent.Width <= window.Viewport.Viewport.Width + 1, "Narrow light header fits in order");
         Click(window.AppearanceButton);
         window.Width = 1260;
         await Settle(window);
-        Check(window.PromptHint.Text!.Contains("8 paid requests") && window.PromptHint.Text.Contains("8 results") &&
+        Check(window.RequestCount.Text!.Contains("8 paid requests") && window.RequestCount.Text.Contains("8 results") &&
             window.ApplyButton.IsEnabled && mock.Requests.IsEmpty && jobs.Count == 0, "Eight planned edits, none sent");
         var blocked = Path.Combine(root, "blocked");
         File.WriteAllText(blocked, "fixture");
@@ -665,7 +665,7 @@ internal static partial class Program
         await window.ApplyAsync();
         Check(window.PickCount == 19 && !window.ApplyButton.IsEnabled && jobs.Count == 0, "Off keeps oversized picks intact");
         Click(rotation);
-        Check(window.PromptHint.Text!.Contains("17 paid requests"), "Limit applies to each group");
+        Check(window.RequestCount.Text!.Contains("17 paid requests"), "Limit applies to each group");
         await window.ApplyAsync();
         Check(jobs.Count == 17 && jobs.All(job => job.IsSaved) && mock.Requests.Count == 28 &&
             mock.Requests.Skip(11).All(group => group is [3, 0, _]) &&
@@ -721,7 +721,7 @@ internal static partial class Program
             Lock(15);
             if (!split) await window.SelectImageAsync(16);
             int count = split ? 2 : 1;
-            Check(window.ApplyButton.IsEnabled && window.PromptHint.Text!.Contains($"{count} paid request"),
+            Check(window.ApplyButton.IsEnabled && window.RequestCount.Text!.Contains($"{count} paid request"),
                 "One separate request per target with 15 references");
             await window.ApplyAsync();
             Check(jobs.Count == count && jobs.All(j => j.IsSaved) && window.PickCount == 15 &&

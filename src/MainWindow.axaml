@@ -3,23 +3,136 @@
     xmlns:local="using:APImagen"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="JAM APImagen" Icon="/APImagen.png" FontSize="14" UseLayoutRounding="True"
-    Width="1136" Height="856" MinWidth="680" MinHeight="500" WindowStartupLocation="CenterScreen"
+    Width="1268" Height="794" MinWidth="680" MinHeight="500" WindowStartupLocation="CenterScreen"
+    xmlns:chrome="using:Avalonia.Controls.Chrome" ExtendClientAreaTitleBarHeightHint="48"
     DragDrop.AllowDrop="True"
     Closing="HandleClosing" Closed="HandleClosed">
+  <Window.Resources>
+    <StreamGeometry x:Key="SplitIcon">M6,2 H18 V14 H16.5 V3.5 H6 Z M3,5 H15 V17 H13.5 V6.5 H3 Z M0,8 H12 V20 H0 Z M1.5,9.5 V18.5 H10.5 V9.5 Z</StreamGeometry>
+    <StreamGeometry x:Key="CombinedIcon">M0,5 10,0 20,5 10,10 Z M3.4,5 10,8.3 16.6,5 10,1.7 Z M0,10 1.7,9.1 10,13.2 18.3,9.1 20,10 10,15 Z M0,15 1.7,14.1 10,18.2 18.3,14.1 20,15 10,20 Z</StreamGeometry>
+    <StreamGeometry x:Key="ExpandIcon">M2,0 10,8 2,16 0,14 6,8 0,2 Z</StreamGeometry>
+    <StreamGeometry x:Key="CollapseIcon">M0,2 2,0 8,6 14,0 16,2 8,10 Z</StreamGeometry>
+  </Window.Resources>
   <Window.Styles>
+    <Style Selector="Border.rule">
+      <Setter Property="Background" Value="{DynamicResource Divider}" />
+      <Setter Property="Width" Value="1" />
+      <Setter Property="Height" Value="22" />
+      <Setter Property="Margin" Value="8,0" />
+    </Style>
+    <Style Selector="Button.plain, ToggleButton.plain">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Padding" Value="8,6" />
+      <Setter Property="FontSize" Value="16" />
+      <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+    </Style>
+    <Style Selector="Button.link">
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="Padding" Value="6,5" />
+      <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundAccentBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.plain:checked/template/ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+    </Style>
     <Style Selector="ToggleButton.batch">
-      <Setter Property="Padding" Value="10,6" />
-      <Setter Property="CornerRadius" Value="6" />
-      <Setter Property="FontSize" Value="13" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="Padding" Value="10,10,10,9" />
+      <Setter Property="BorderThickness" Value="0,0,0,4" />
+    </Style>
+    <Style Selector="ToggleButton.batch:not(:checked):not(:pointerover)">
+      <Setter Property="Opacity" Value="0.7" />
     </Style>
     <Style Selector="ToggleButton.batch:checked">
-      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="FontWeight" Value="Bold" />
     </Style>
-    <Style Selector="ToggleButton#RotationButton">
-      <Setter Property="Padding" Value="8,6" />
+    <Style Selector="ToggleButton.batch:checked/template/ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource SystemControlHighlightAccentBrush}" />
     </Style>
-    <Style Selector="StackPanel.tight ToggleButton.batch">
+    <Style Selector="ToggleButton.batch:checked PathIcon">
+      <Setter Property="Foreground" Value="{DynamicResource SystemControlHighlightAccentBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.plain:pointerover/template/ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource CanvasFill}" />
+      <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.plain PathIcon, Button.plain PathIcon">
+      <Setter Property="Width" Value="20" />
+      <Setter Property="Height" Value="20" />
+    </Style>
+    <Style Selector="Border.track">
+      <Setter Property="BorderBrush" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+    </Style>
+    <Style Selector="Border.thumb">
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="Background" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+    </Style>
+    <Style Selector="ToggleButton#RotationButton:checked Border.track">
+      <Setter Property="Background" Value="{DynamicResource AccentButtonBackground}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SystemControlHighlightAccentBrush}" />
+    </Style>
+    <Style Selector="ToggleButton#RotationButton:checked Border.thumb">
+      <Setter Property="HorizontalAlignment" Value="Right" />
+      <Setter Property="Background" Value="{DynamicResource AccentButtonForeground}" />
+    </Style>
+    <Style Selector="Grid.compact ToggleButton.plain, Grid.compact Button.plain">
+      <Setter Property="FontSize" Value="14" />
       <Setter Property="Padding" Value="5,6" />
+    </Style>
+    <Style Selector="Grid.compact ToggleButton.batch PathIcon, Grid.compact PathIcon#RotationIconView">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Grid.compact Border.rule">
+      <Setter Property="Margin" Value="3,0" />
+    </Style>
+    <Style Selector="ComboBox#GallerySort">
+      <Setter Property="Width" Value="174" />
+      <Setter Property="FontSize" Value="15" />
+    </Style>
+    <Style Selector="Grid.compact ComboBox#GallerySort">
+      <Setter Property="Width" Value="153" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="Grid#Properties TextBlock.caption">
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="FontSize" Value="17" />
+    </Style>
+    <Style Selector="Grid#Properties ComboBox">
+      <Setter Property="FontSize" Value="17" />
+      <Setter Property="MinHeight" Value="36" />
+    </Style>
+    <Style Selector="Grid.compact Grid#Properties TextBlock.caption">
+      <Setter Property="FontSize" Value="14" />
+    </Style>
+    <Style Selector="Grid.compact Grid#Properties ComboBox">
+      <Setter Property="FontSize" Value="14" />
+    </Style>
+    <Style Selector="Button.link:disabled/template/ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="Button#PasteButton, Button#BrowseButton">
+      <Setter Property="Padding" Value="16,6" />
+      <Setter Property="FontSize" Value="16" />
+    </Style>
+    <Style Selector="Grid.narrow Button#PasteButton, Grid.narrow Button#BrowseButton">
+      <Setter Property="Padding" Value="7,5" />
+      <Setter Property="FontSize" Value="14" />
+    </Style>
+    <Style Selector="Grid.narrow Button#ShowButton, Grid.narrow Button#OpenButton">
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="Grid.narrow ToggleButton.batch">
+      <Setter Property="Padding" Value="4,4" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="Button#ApplyButton:enabled:not(:pointerover):not(:pressed)/template/ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentButtonBackground}" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentButtonForeground}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentButtonBackground}" />
     </Style>
     <Style Selector="ListBox#JobList ListBoxItem">
       <Setter Property="Padding" Value="0" />
@@ -29,9 +142,9 @@
     </Style>
     <Style Selector="Border.order">
       <Setter Property="Background" Value="{DynamicResource Surface}" />
-      <Setter Property="CornerRadius" Value="14" />
-      <Setter Property="BorderBrush" Value="{DynamicResource SystemControlHighlightAccentBrush}" />
-      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="CornerRadius" Value="17" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Divider}" />
+      <Setter Property="BorderThickness" Value="1" />
     </Style>
     <Style Selector="TextBlock.success">
       <Setter Property="Foreground" Value="{DynamicResource Success}" />
@@ -41,121 +154,130 @@
     </Style>
     <Style Selector="Button.tile">
       <Setter Property="Margin" Value="4" />
-      <Setter Property="Padding" Value="3" />
-      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="BorderThickness" Value="0" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
       <Setter Property="VerticalContentAlignment" Value="Stretch" />
-      <Setter Property="HorizontalAlignment" Value="Stretch" />
-      <Setter Property="VerticalAlignment" Value="Stretch" />
     </Style>
-    <Style Selector="Button.tile.selected">
+    <Style Selector="Button.tile/template/ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+    </Style>
+    <Style Selector="Button.tile:pointerover Border.frame">
+      <Setter Property="BorderBrush" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+    </Style>
+    <Style Selector="Button.tile.selected Border.frame">
       <Setter Property="BorderBrush" Value="{DynamicResource SystemControlHighlightAccentBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.photoLock:checked/template/ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentButtonBackground}" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentButtonForeground}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Surface}" />
     </Style>
   </Window.Styles>
   <Panel>
-  <ScrollViewer x:Name="Viewport" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
-                Focusable="False">
-    <Grid MinWidth="850" MinHeight="610" Width="{Binding #Viewport.Viewport.Width}" Height="{Binding #Viewport.Viewport.Height}">
-      <Grid Margin="24,16,24,14">
-        <Grid.RowDefinitions>
-          <RowDefinition Height="Auto" />
-          <RowDefinition MinHeight="310" />
-          <RowDefinition Height="Auto" />
-          <RowDefinition Height="Auto" />
-          <RowDefinition Height="Auto" />
-        </Grid.RowDefinitions>
-        <DockPanel Margin="0,0,0,16" LastChildFill="False">
-          <Image x:Name="AppLogo" Source="/APImagen.png" Width="38" Height="38" Margin="0,0,11,0" RenderOptions.BitmapInterpolationMode="HighQuality" />
-          <TextBlock Text="JAM APImagen" FontSize="23" FontWeight="SemiBold" VerticalAlignment="Center" />
-          <Button x:Name="AppearanceButton" Click="AppearanceClick" Margin="18,0,0,0" Padding="9,6"
-                  AutomationProperties.Name="Switch light or dark mode">
-            <PathIcon x:Name="AppearanceIcon" Data="{StaticResource MoonIcon}" Width="18" Height="18" Margin="0" />
-          </Button>
-          <Button x:Name="PaletteButton" Click="PaletteClick" Margin="7,0,0,0" Padding="9,6"
-                  ToolTip.Tip="Color themes and System Default" AutomationProperties.Name="Color themes">
-            <PathIcon Data="{StaticResource PaletteIcon}" Width="18" Height="18" Margin="0" />
-          </Button>
-          <Button x:Name="ImportButton" Click="ImportClick" Margin="12,0,0,0"
-                  ToolTip.Tip="Quick Edit • Browse the images in one folder (Ctrl+Shift+O)">
+    <Grid RowDefinitions="Auto,*,Auto,Auto" x:Name="Shell">
+      <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource Divider}" Background="{DynamicResource Surface}">
+        <Grid Margin="16,0,12,0" MinHeight="47" ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto,Auto,Auto,Auto,Auto">
+          <Border Grid.ColumnSpan="10" Background="Transparent" chrome:WindowDecorationProperties.ElementRole="TitleBar" />
+          <Image x:Name="AppLogo" Source="/APImagen.png" Width="34" Height="34" Margin="0,0,10,0"
+                 RenderOptions.BitmapInterpolationMode="HighQuality" IsHitTestVisible="False" />
+          <TextBlock Grid.Column="1" Text="JAM APImagen" FontSize="18" FontWeight="Bold" VerticalAlignment="Center" IsHitTestVisible="False" />
+          <Border Grid.Column="2" Classes="rule" />
+          <Button chrome:WindowDecorationProperties.ElementRole="User" x:Name="ImportButton" Grid.Column="3" Classes="plain" Click="ImportClick" VerticalAlignment="Center"
+                  AutomationProperties.Name="Import folder" ToolTip.Tip="Quick Edit • Browse the images in one folder (Ctrl+Shift+O)">
             <StackPanel Orientation="Horizontal">
-              <PathIcon Data="{StaticResource FolderIcon}" />
-              <TextBlock Text="Import folder" />
+              <PathIcon x:Name="ImportIcon" Data="{StaticResource FolderIcon}" />
+              <TextBlock x:Name="ImportCaption" Text="Import folder" />
             </StackPanel>
           </Button>
-          <Button x:Name="KeyButton" Click="KeyClick" AutomationProperties.Name="Manage OpenAI API key" DockPanel.Dock="Right"
-                  ToolTip.Tip="Manage the OpenAI API key" VerticalAlignment="Center">
+          <TextBlock Grid.Column="5" x:Name="ChargeNotice" Classes="secondary" Text="OpenAI API charges apply" Margin="6,0" IsHitTestVisible="False" />
+          <Border Grid.Column="6" Classes="rule" />
+          <Button chrome:WindowDecorationProperties.ElementRole="User" x:Name="AppearanceButton" Grid.Column="7" Classes="plain" Click="AppearanceClick" VerticalAlignment="Center"
+                  AutomationProperties.Name="Switch light or dark mode">
+            <PathIcon x:Name="AppearanceIcon" Data="{StaticResource MoonIcon}" Margin="0" />
+          </Button>
+          <Button chrome:WindowDecorationProperties.ElementRole="User" x:Name="PaletteButton" Grid.Column="8" Classes="plain" Click="PaletteClick" VerticalAlignment="Center"
+                  ToolTip.Tip="Color themes and System Default" AutomationProperties.Name="Color themes">
+            <PathIcon Data="{StaticResource PaletteIcon}" Margin="0" />
+          </Button>
+          <Button chrome:WindowDecorationProperties.ElementRole="User" x:Name="KeyButton" Grid.Column="9" Classes="plain" Click="KeyClick" VerticalAlignment="Center"
+                  AutomationProperties.Name="Manage OpenAI API key" ToolTip.Tip="Manage the OpenAI API key">
             <StackPanel Orientation="Horizontal">
-              <PathIcon Data="{StaticResource KeyIcon}" />
+              <PathIcon x:Name="KeyIconView" Data="{StaticResource KeyIcon}" />
               <TextBlock x:Name="KeyLabel" Text="Add API key" />
             </StackPanel>
           </Button>
-          <TextBlock DockPanel.Dock="Right" Classes="secondary" Margin="0,0,16,0" Text="OpenAI API charges apply" />
-        </DockPanel>
-        <Grid Grid.Row="1">
+          <Border Grid.Column="10" x:Name="CaptionSpace" />
+        </Grid>
+      </Border>
+      <ScrollViewer Grid.Row="1" x:Name="Viewport" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+                    VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Focusable="False">
+        <Grid x:Name="Body" MinWidth="665" MinHeight="490" Width="{Binding #Viewport.Viewport.Width}" Height="{Binding #Viewport.Viewport.Height}">
           <Grid.ColumnDefinitions>
-            <ColumnDefinition />
-            <ColumnDefinition Width="16" />
-            <ColumnDefinition />
+            <ColumnDefinition Width="2*" />
+            <ColumnDefinition Width="*" MinWidth="310" MaxWidth="530" />
           </Grid.ColumnDefinitions>
-          <Border x:Name="SourceBorder" Classes="panel">
-            <Grid>
-              <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition />
-                <RowDefinition Height="Auto" />
-              </Grid.RowDefinitions>
-              <Grid x:Name="SourceHeader" Margin="14,11,12,11" RowDefinitions="Auto,Auto" SizeChanged="HeaderResized">
-                <WrapPanel x:Name="ModeRow" Orientation="Horizontal" HorizontalAlignment="Left" SizeChanged="HeaderResized">
-                  <TextBlock x:Name="SourceHeading" Text="Source" FontWeight="SemiBold" FontSize="17" VerticalAlignment="Center" Margin="0,0,10,0" />
-                  <StackPanel x:Name="BatchButtons" IsVisible="False" Orientation="Horizontal" Spacing="6">
-                    <ToggleButton x:Name="SplitButton" Classes="batch" Content="Split Batch" Click="SplitClick"
-                                  ToolTip.Tip="Edit each unlocked image separately. Lock references to include them in every edit." />
-                    <ToggleButton x:Name="CombinedButton" Classes="batch" Content="Combined Batch" Click="CombinedClick"
-                                  ToolTip.Tip="Use up to 16 images together in one request for one result" />
-                    <ToggleButton x:Name="RotationButton" Classes="batch" IsVisible="False" Click="RotationClick"
-                                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                                  AutomationProperties.Name="Rotation"
-                                  AutomationProperties.HelpText="Use all locked images as references in a separate edit for each unlocked selection."
-                                  ToolTip.Tip="Rotation • Pair all locked references with each unlocked image in a separate edit">
-                      <PathIcon Data="{StaticResource RotationIcon}" Width="18" Height="18" Margin="0" />
-                    </ToggleButton>
-                  </StackPanel>
-                </WrapPanel>
-                <StackPanel x:Name="FileActions" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+          <Border Background="{DynamicResource Surface}" Padding="12,0">
+            <Grid x:Name="Sheet" RowDefinitions="Auto,Auto,*,Auto,Auto,Auto">
+              <Grid ColumnDefinitions="*,Auto" Margin="8,14,6,8">
+                <TextBlock x:Name="SourceHeading" TextTrimming="CharacterEllipsis" Text="Single edit" FontWeight="Bold" FontSize="32" VerticalAlignment="Center" />
+                <StackPanel x:Name="FileActions" Grid.Column="1" Orientation="Horizontal" Spacing="10">
                   <Button x:Name="PasteButton" Click="PasteClick" AutomationProperties.Name="Paste"
                           ToolTip.Tip="Paste a copied image or file (Ctrl+Shift+V)">
                     <StackPanel Orientation="Horizontal">
-                      <PathIcon x:Name="PasteIconView" Data="{StaticResource PasteIcon}" />
-                      <TextBlock x:Name="PasteCaption" Text="Paste" />
+                      <PathIcon Data="{StaticResource PasteIcon}" Width="19" Height="19" />
+                      <TextBlock Text="Paste" />
                     </StackPanel>
                   </Button>
                   <Button x:Name="BrowseButton" Click="BrowseClick" AutomationProperties.Name="Browse"
                           ToolTip.Tip="Open or replace the source image (Ctrl+O)">
                     <StackPanel Orientation="Horizontal">
-                      <PathIcon x:Name="BrowseIconView" Data="{StaticResource FolderIcon}" />
-                      <TextBlock x:Name="BrowseCaption" Text="Browse" />
+                      <PathIcon Data="{StaticResource FolderIcon}" Width="19" Height="19" />
+                      <TextBlock Text="Browse" />
                     </StackPanel>
                   </Button>
                 </StackPanel>
               </Grid>
-              <Grid x:Name="SourceCanvas" Grid.Row="1" Background="{DynamicResource CanvasFill}"
-                    PointerReleased="SourceReleased" Cursor="Hand" ToolTip.Tip="Click to choose another source">
-                <Image x:Name="SourcePreview" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" AutomationProperties.Name="Source image" />
-                <StackPanel x:Name="EmptySource" VerticalAlignment="Center" HorizontalAlignment="Center">
-                  <PathIcon Data="{StaticResource ImageIcon}" Width="39" Height="39" Margin="0,0,0,14"
-                             Foreground="{DynamicResource SystemControlHighlightAccentBrush}" HorizontalAlignment="Center" />
-                  <TextBlock Text="Drop an image or folder here" HorizontalAlignment="Center" FontSize="18" FontWeight="SemiBold" />
-                  <TextBlock Classes="secondary" Text="Click to browse or import a folder for Quick Edit" HorizontalAlignment="Center" Margin="0,4,0,0" />
-                </StackPanel>
-              </Grid>
-              <ScrollViewer x:Name="GalleryScroll" Grid.Row="1" Background="{DynamicResource CanvasFill}" IsVisible="False"
-                            HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
-                            ScrollChanged="GalleryScrolled" SizeChanged="GalleryResized">
-                <Canvas x:Name="Tiles" Margin="5,5,12,5" />
-              </ScrollViewer>
-              <StackPanel Grid.Row="2">
-                <DockPanel x:Name="GalleryTools" IsVisible="False" Margin="12,6,12,0" MinHeight="34">
-                  <ComboBox x:Name="GallerySort" Width="174" SelectedIndex="0" Margin="0,0,10,0"
+              <StackPanel Grid.Row="1" x:Name="GalleryTools" IsVisible="False" Margin="6,0">
+                <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource Divider}">
+                  <Grid x:Name="ModeRow" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
+                    <StackPanel x:Name="BatchButtons" HorizontalAlignment="Left" Orientation="Horizontal" Spacing="6">
+                      <ToggleButton Classes="plain batch" x:Name="SingleButton" Click="SingleClick"
+                                    ToolTip.Tip="Choose one image at a time" AutomationProperties.Name="Single edit">
+                        <StackPanel Orientation="Horizontal">
+                          <PathIcon Data="{StaticResource ImageIcon}" /><TextBlock Text="Single edit" />
+                        </StackPanel>
+                      </ToggleButton>
+                      <ToggleButton Classes="plain batch" x:Name="SplitButton" Click="SplitClick" AutomationProperties.Name="Split Batch"
+                                    ToolTip.Tip="Edit each unlocked image separately. Lock references to include them in every edit.">
+                        <StackPanel Orientation="Horizontal">
+                          <PathIcon Data="{StaticResource SplitIcon}" /><TextBlock Text="Split Batch" />
+                        </StackPanel>
+                      </ToggleButton>
+                      <ToggleButton Classes="plain batch" x:Name="CombinedButton" Click="CombinedClick" AutomationProperties.Name="Combined Batch"
+                                    ToolTip.Tip="Use up to 16 images together in one request for one result">
+                        <StackPanel Orientation="Horizontal">
+                          <PathIcon Data="{StaticResource CombinedIcon}" /><TextBlock Text="Combined Batch" />
+                        </StackPanel>
+                      </ToggleButton>
+                    </StackPanel>
+                    <ToggleButton Grid.Column="1" HorizontalAlignment="Right" x:Name="RotationButton" Classes="plain" IsVisible="False" Click="RotationClick"
+                                  VerticalAlignment="Center" AutomationProperties.Name="Rotation"
+                                  AutomationProperties.HelpText="Use all locked images as references in a separate edit for each unlocked selection."
+                                  ToolTip.Tip="Rotation • Pair all locked references with each unlocked image in a separate edit">
+                      <StackPanel Orientation="Horizontal">
+                        <PathIcon x:Name="RotationIconView" Data="{StaticResource RotationIcon}" Foreground="{DynamicResource SystemControlHighlightAccentBrush}" />
+                        <TextBlock Text="Rotation" VerticalAlignment="Center" />
+                        <Border Classes="track" Width="40" Height="21" CornerRadius="11" BorderThickness="1" Padding="2" Margin="10,0,0,0">
+                          <Border Classes="thumb" x:Name="RotationThumb" Width="15" Height="15" CornerRadius="8" />
+                        </Border>
+                      </StackPanel>
+                    </ToggleButton>
+                  </Grid>
+                </Border>
+                <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" Margin="0,12,0,12">
+                  <ComboBox x:Name="GallerySort" SelectedIndex="0" Margin="0,0,10,0"
                             AutomationProperties.Name="Sort gallery by name or date modified"
                             ToolTip.Tip="Sort by name or date modified. The selection order stays the same.">
                     <ComboBoxItem Content="Name · A to Z" />
@@ -163,86 +285,112 @@
                     <ComboBoxItem Content="Date · Oldest first" />
                     <ComboBoxItem Content="Date · Newest first" />
                   </ComboBox>
-                  <TextBlock x:Name="SelectionInfo" Classes="secondary" TextWrapping="Wrap" HorizontalAlignment="Right" />
-                </DockPanel>
-                <DockPanel Margin="12,0" MinHeight="46">
-                  <WrapPanel DockPanel.Dock="Right" x:Name="GalleryActions" IsVisible="False" VerticalAlignment="Center">
-                    <Button x:Name="ReselectButton" Content="Reselect" Click="ReselectClick" Margin="0,4,0,4" Padding="9,6"
+                  <TextBlock Grid.Column="1" x:Name="SelectionInfo" VerticalAlignment="Center" HorizontalAlignment="Right"
+                             Margin="0,0,8,0" FontSize="15" TextTrimming="CharacterEllipsis" />
+                  <StackPanel x:Name="GalleryActions" HorizontalAlignment="Right" Grid.Column="2" Orientation="Horizontal">
+                    <Button Classes="plain link" x:Name="ReselectButton" Content="Reselect" Click="ReselectClick"
                             ToolTip.Tip="Restore the last submitted selection, order and locks in this gallery without sending edits" />
-                    <Button x:Name="SelectAllButton" Content="Select all" Click="SelectAllClick" Margin="6,4,0,4" Padding="9,6"
+                    <Border Classes="rule" IsVisible="{Binding #SelectAllButton.IsVisible}" />
+                    <Button Classes="plain link" x:Name="SelectAllButton" Content="Select all" Click="SelectAllClick"
                             ToolTip.Tip="Select every image in the gallery without sending any edits" />
-                    <Button x:Name="ClearSelectionButton" Content="Clear" Click="ClearSelectionClick" Margin="6,4,0,4" Padding="9,6"
+                    <Border Classes="rule" IsVisible="{Binding #ClearSelectionButton.IsVisible}" />
+                    <Button Classes="plain link" x:Name="ClearSelectionButton" Content="Clear" Click="ClearSelectionClick"
                             ToolTip.Tip="Clear this selection" />
-                    <Button x:Name="SingleButton" Content="Single edit" Click="SingleClick" Margin="6,4,0,4" Padding="9,6"
-                            ToolTip.Tip="Return to choosing one image at a time" />
-                  </WrapPanel>
-                  <DockPanel x:Name="SourceFooter">
-                    <TextBlock x:Name="Dimensions" DockPanel.Dock="Right" Classes="secondary" Margin="10,0" />
-                    <TextBlock x:Name="SourceName" Classes="secondary" Text="PNG, JPEG or WebP" />
-                  </DockPanel>
-                </DockPanel>
+                  </StackPanel>
+                </Grid>
               </StackPanel>
-            </Grid>
-          </Border>
-          <Border Grid.Column="2" Classes="panel">
-            <Grid>
-            <Grid x:Name="ResultDetail">
-              <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition />
-                <RowDefinition Height="Auto" />
-              </Grid.RowDefinitions>
-              <DockPanel Margin="16,11,12,11" LastChildFill="False">
-                <TextBlock Text="Result" FontWeight="SemiBold" FontSize="17" VerticalAlignment="Center" />
-                <Button x:Name="HistoryButton" IsVisible="False" Click="HistoryClick" Margin="10,0,0,0" ToolTip.Tip="Show the session's results" />
-                <Button x:Name="ShowButton" Click="ShowClick" IsEnabled="False" DockPanel.Dock="Right" ToolTip.Tip="Show the PNG in your file manager">
-                  <StackPanel Orientation="Horizontal">
-                    <PathIcon Data="{StaticResource FolderIcon}" />
-                    <TextBlock Text="Show file" />
-                  </StackPanel>
-                </Button>
-                <Button x:Name="OpenButton" Click="OpenClick" IsEnabled="False" DockPanel.Dock="Right" Margin="0,0,8,0" ToolTip.Tip="Open the saved PNG">
-                  <StackPanel Orientation="Horizontal">
-                    <PathIcon Data="{StaticResource OpenIcon}" />
-                    <TextBlock Text="Open" />
-                  </StackPanel>
-                </Button>
-              </DockPanel>
-              <Grid Grid.Row="1" Background="{DynamicResource CanvasFill}">
-                <Image x:Name="ResultPreview" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" AutomationProperties.Name="Edited image" />
-                <StackPanel x:Name="EmptyResult" VerticalAlignment="Center" HorizontalAlignment="Center">
-                  <PathIcon Data="{StaticResource ImageIcon}" Width="37" Height="37" Margin="0,0,0,14"
-                             Opacity="0.72" HorizontalAlignment="Center" />
-                  <TextBlock x:Name="ResultHint" Text="Your edit will appear here" HorizontalAlignment="Center"
-                             Opacity="0.72" FontSize="16" />
-                </StackPanel>
-                <StackPanel x:Name="BusyPanel" IsVisible="False" VerticalAlignment="Center" HorizontalAlignment="Center">
-                  <TextBlock x:Name="ProgressText" HorizontalAlignment="Center" FontSize="17" FontWeight="SemiBold" />
-                  <ProgressBar x:Name="Progress" Height="5" Width="215" Margin="0,14" AutomationProperties.Name="Edit in progress" />
-                  <TextBlock x:Name="Elapsed" Classes="secondary" HorizontalAlignment="Center" />
-                </StackPanel>
+              <ScrollViewer x:Name="GalleryScroll" Grid.Row="2" IsVisible="False"
+                            HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
+                            ScrollChanged="GalleryScrolled" SizeChanged="GalleryResized">
+                <Canvas x:Name="Tiles" />
+              </ScrollViewer>
+              <Grid x:Name="Comparison" Grid.Row="2" ColumnDefinitions="*,*" ColumnSpacing="12" Margin="4,8,4,12">
+                <Border Classes="panel">
+                  <Grid RowDefinitions="Auto,*,Auto">
+                    <TextBlock Text="Source" FontWeight="SemiBold" FontSize="16" Margin="8,6" MinHeight="32" VerticalAlignment="Center" Padding="0,5" />
+                    <Grid x:Name="SourceCanvas" Grid.Row="1" Background="{DynamicResource CanvasFill}"
+                          PointerReleased="SourceReleased" Cursor="Hand" ToolTip.Tip="Click to choose another source">
+                      <Image x:Name="SourcePreview" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" AutomationProperties.Name="Source image" />
+                      <StackPanel x:Name="EmptySource" Margin="12,0" VerticalAlignment="Center" HorizontalAlignment="Center">
+                        <PathIcon Data="{StaticResource ImageIcon}" Width="39" Height="39" Margin="0,0,0,14"
+                                   Foreground="{DynamicResource SystemControlHighlightAccentBrush}" HorizontalAlignment="Center" />
+                        <TextBlock Text="Drop an image or folder here" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" FontSize="16" FontWeight="SemiBold" />
+                        <TextBlock Classes="secondary" Text="Click to browse or import a folder for Quick Edit" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" Margin="0,4,0,0" />
+                      </StackPanel>
+                    </Grid>
+                    <DockPanel Grid.Row="2" Margin="8,0" MinHeight="42">
+                      <TextBlock x:Name="Dimensions" DockPanel.Dock="Right" Classes="secondary" Margin="8,0,0,0" />
+                      <TextBlock x:Name="SourceName" Classes="secondary" Text="PNG, JPEG or WebP" />
+                    </DockPanel>
+                  </Grid>
+                </Border>
+                <Border Grid.Column="1" Classes="panel">
+                  <Grid RowDefinitions="Auto,*,Auto">
+                      <DockPanel Margin="8,6" LastChildFill="False">
+                        <TextBlock Text="Result" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center" />
+
+                        <Button x:Name="ShowButton" Padding="6,5" Click="ShowClick" IsEnabled="False" DockPanel.Dock="Right" ToolTip.Tip="Show the PNG in your file manager">
+                          <TextBlock Text="Show file" />
+                        </Button>
+                        <Button x:Name="OpenButton" Padding="6,5" Click="OpenClick" IsEnabled="False" DockPanel.Dock="Right" Margin="0,0,8,0" ToolTip.Tip="Open the saved PNG">
+                          <TextBlock Text="Open" />
+                        </Button>
+                      </DockPanel>
+                      <Grid Grid.Row="1" Background="{DynamicResource CanvasFill}">
+                        <Image x:Name="ResultPreview" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" AutomationProperties.Name="Edited image" />
+                        <StackPanel x:Name="EmptyResult" VerticalAlignment="Center" HorizontalAlignment="Center">
+                          <PathIcon Data="{StaticResource ImageIcon}" Width="37" Height="37" Margin="0,0,0,14"
+                                     Opacity="0.72" HorizontalAlignment="Center" />
+                          <TextBlock x:Name="ResultHint" Text="Your edit will appear here" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center"
+                                     Opacity="0.72" FontSize="15" />
+                        </StackPanel>
+                        <StackPanel x:Name="BusyPanel" IsVisible="False" VerticalAlignment="Center">
+                          <TextBlock x:Name="ProgressText" HorizontalAlignment="Center" FontSize="17" FontWeight="SemiBold" />
+                          <ProgressBar x:Name="Progress" Height="5" MaxWidth="180" Margin="12,14" AutomationProperties.Name="Edit in progress" />
+                          <TextBlock x:Name="Elapsed" Classes="secondary" HorizontalAlignment="Center" />
+                        </StackPanel>
+                      </Grid>
+                      <DockPanel Grid.Row="2" Margin="8,0" MinHeight="42">
+                        <StackPanel x:Name="Saved" IsVisible="False" DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0">
+                          <PathIcon Data="{StaticResource CheckIcon}" Foreground="{DynamicResource Success}" />
+                          <TextBlock Text="Saved" Classes="secondary" />
+                        </StackPanel>
+                        <TextBlock x:Name="ResultName" Classes="secondary" Text="Saves a new PNG for each edit" />
+                      </DockPanel>
+                    </Grid>
+                </Border>
               </Grid>
-              <DockPanel Grid.Row="2" Margin="16,0" MinHeight="42">
-                <StackPanel x:Name="Saved" IsVisible="False" DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0">
-                  <PathIcon Data="{StaticResource CheckIcon}" Foreground="{DynamicResource Success}" />
-                  <TextBlock Text="Saved" Classes="secondary" />
-                </StackPanel>
-                <TextBlock x:Name="ResultName" Classes="secondary" Text="Saves a new PNG for each edit" />
+              <Border Grid.Row="3" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Divider}" Margin="4,4,4,0">
+                <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" MinHeight="39">
+                  <ToggleButton x:Name="ResultsToggle" Classes="plain" Click="ToggleResults" VerticalAlignment="Center"
+                                AutomationProperties.Name="Results" ToolTip.Tip="Expand or collapse session results">
+                    <StackPanel Orientation="Horizontal">
+                      <PathIcon x:Name="ResultsArrow" Data="{StaticResource ExpandIcon}" Width="13" Height="13" />
+                      <TextBlock Text="Results" FontWeight="Bold" />
+                    </StackPanel>
+                  </ToggleButton>
+                  <TextBlock Grid.Column="1" x:Name="JobCount" Margin="6,0" Classes="secondary" />
+                  <StackPanel Grid.Column="2" HorizontalAlignment="Right" x:Name="ResultActions" Orientation="Horizontal">
+                    <CheckBox x:Name="AutoRetryButton" Content="Auto retry" IsChecked="False" Margin="0,0,10,0" VerticalAlignment="Center"
+                              AutomationProperties.HelpText="Allow one more paid request per failed edit at the end of the queue."
+                              ToolTip.Tip="Allow one extra paid request per failed edit, including rejections. Retries go to the end of the queue. Use Stop pending to cancel queued retries." />
+                    <Button x:Name="RetryFailedButton" Click="RetryFailedClick" Content="Retry failed (0)" Margin="0,0,8,0" Padding="9,4"
+                            ToolTip.Tip="Append a new paid request for each eligible failed edit, in queue order. API charges apply." />
+                    <Button x:Name="ClearButton" Content="Clear finished" Click="ClearClick" Padding="9,4"
+                            ToolTip.Tip="Remove saved, stopped and failed cards, including their retry actions. Your files stay on disk." />
+                  </StackPanel>
+                </Grid>
+              </Border>
+              <DockPanel x:Name="Activity" Grid.Row="4" MinHeight="32" Margin="10,0,6,5">
+                <Button x:Name="StopButton" DockPanel.Dock="Right" Click="StopClick" Content="Stop pending" Padding="9,4"
+                        ToolTip.Tip="Stop unsent requests. Edits already sent will finish without automatic retries." />
+                <Button x:Name="DetailButton" Content="Preview" DockPanel.Dock="Right" Click="DetailClick" Margin="0,0,6,0" Padding="9,4" />
+                <Button x:Name="HistoryButton" DockPanel.Dock="Right" Click="HistoryClick" Margin="0,0,6,0" Padding="9,4"
+                        ToolTip.Tip="Show the session's results" />
+                <TextBlock x:Name="Summary" Classes="secondary" Margin="0,0,6,0" />
               </DockPanel>
-            </Grid>
-            <Grid x:Name="ResultList" IsVisible="False" RowDefinitions="Auto,*,Auto">
-              <DockPanel Margin="16,11,12,11" MinHeight="34">
-                <TextBlock Text="Results" FontWeight="SemiBold" FontSize="17" VerticalAlignment="Center" />
-                <Button x:Name="DetailButton" Content="Preview" DockPanel.Dock="Right" Click="DetailClick" />
-                <TextBlock x:Name="JobCount" Classes="secondary" Margin="10,0,0,0" TextTrimming="CharacterEllipsis" />
-              </DockPanel>
-              <Grid Grid.Row="1" Background="{DynamicResource CanvasFill}">
-                <StackPanel x:Name="EmptyJobs" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8">
-                  <PathIcon x:Name="GalleryIcon" Data="{StaticResource EditIcon}" Width="32" Height="32" Margin="0,0,0,6" HorizontalAlignment="Center" />
-                  <TextBlock x:Name="GalleryTitle" Text="Choose a thumbnail to begin" FontSize="16" HorizontalAlignment="Center" />
-                  <TextBlock x:Name="GalleryHint" Text="Apply the prompt to one image at a time." Classes="secondary" HorizontalAlignment="Center"
-                             Margin="12,0" TextAlignment="Center" TextWrapping="Wrap" />
-                </StackPanel>
+              <Grid x:Name="ResultList" Grid.Row="5" Background="{DynamicResource CanvasFill}" IsVisible="False">
+                <TextBlock x:Name="EmptyJobs" Classes="secondary" Text="No edits yet" HorizontalAlignment="Center" />
                 <ListBox x:Name="JobList" Margin="10,3,8,10" Background="Transparent" BorderThickness="0"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
                          AutomationProperties.Name="Edit results">
@@ -290,78 +438,57 @@
                     </ListBox.ItemTemplate>
                 </ListBox>
               </Grid>
-              <StackPanel Grid.Row="2" Margin="12,6,10,0">
-                <DockPanel MinHeight="24">
-                  <Button x:Name="StopButton" DockPanel.Dock="Right" Click="StopClick" Content="Stop pending" Padding="9,5"
-                          ToolTip.Tip="Stop unsent requests. Edits already sent will finish without automatic retries." />
-                  <TextBlock x:Name="Summary" Classes="secondary" Margin="0,0,6,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                </DockPanel>
-                <WrapPanel x:Name="ResultActions" HorizontalAlignment="Right" MinHeight="46" VerticalAlignment="Center">
-                  <CheckBox x:Name="AutoRetryButton" Content="Auto retry" IsChecked="False" Margin="0,6,12,6" VerticalAlignment="Center"
-                            AutomationProperties.HelpText="Allow one more paid request per failed edit at the end of the queue."
-                            ToolTip.Tip="Allow one extra paid request per failed edit, including rejections. Retries go to the end of the queue. Use Stop pending to cancel queued retries." />
-                  <Button x:Name="RetryFailedButton" Click="RetryFailedClick" Content="Retry failed (0)" Margin="0,6,6,6" Padding="9,6"
-                          ToolTip.Tip="Append a new paid request for each eligible failed edit, in queue order. API charges apply." />
-                  <Button x:Name="ClearButton" Content="Clear finished" Click="ClearClick" Margin="0,6" Padding="9,6"
-                          ToolTip.Tip="Remove saved, stopped and failed cards, including their retry actions. Your files stay on disk." />
-                </WrapPanel>
-              </StackPanel>
-            </Grid>
             </Grid>
           </Border>
+          <Border Grid.Column="1" BorderThickness="1,0,0,0" BorderBrush="{DynamicResource Divider}" Background="{DynamicResource Workspace}">
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Stretch">
+              <Grid x:Name="Inspector" Margin="20,20,20,26" RowDefinitions="Auto,*,Auto,Auto,Auto">
+                <Grid ColumnDefinitions="Auto,*" Margin="0,0,0,14">
+                  <TextBlock Text="Prompt" x:Name="PromptHeading" FontSize="30" FontWeight="Bold" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1" x:Name="CharacterCount" Classes="secondary" FontSize="16"
+                             TextAlignment="Right" TextWrapping="Wrap" />
+                </Grid>
+                <TextBox x:Name="Prompt" Grid.Row="1" AcceptsReturn="True" TextWrapping="Wrap" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                         MinHeight="90" MaxHeight="360" Padding="12,9" FontSize="17" VerticalContentAlignment="Top" TextChanged="PromptChanged"
+                         PlaceholderText="Describe the changes to apply to each image…" AutomationProperties.Name="Reusable edit prompt" />
+                <Grid Grid.Row="2" x:Name="Properties" ColumnDefinitions="0.53*,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="16" Margin="0,26">
+                    <TextBlock Grid.Row="0" Text="Model" Classes="caption" />
+                    <ComboBox Grid.Row="0" Grid.Column="1" x:Name="Model" AutomationProperties.Name="Model"
+                              ToolTip.Tip="Flare for fast edits, Sunburst for fine detail." />
+                    <TextBlock Grid.Row="1" Text="Quality" Classes="caption" />
+                    <ComboBox Grid.Row="1" Grid.Column="1" x:Name="Quality" AutomationProperties.Name="Quality"
+                              ToolTip.Tip="Rendering quality. Higher levels can take longer and cost more." />
+                    <TextBlock Grid.Row="2" Text="Complexity" Classes="caption" />
+                    <ComboBox Grid.Row="2" Grid.Column="1" x:Name="Complexity" AutomationProperties.Name="Complexity"
+                              ToolTip.Tip="How much planning the model does before rendering." />
+                    <TextBlock Grid.Row="3" Text="Moderation" Classes="caption" />
+                    <ComboBox Grid.Row="3" Grid.Column="1" x:Name="Moderation" AutomationProperties.Name="Moderation"
+                              ToolTip.Tip="Auto uses standard filtering. Low is less restrictive. OpenAI safety rules still apply." />
+                </Grid>
+                <Border Grid.Row="3" x:Name="PlanSummary" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Divider}" Padding="0,24">
+                  <Grid ColumnDefinitions="Auto,*">
+                    <PathIcon x:Name="PlanIcon" Data="{StaticResource ImageIcon}" Foreground="{DynamicResource SystemControlHighlightAccentBrush}"
+                              Width="32" Height="32" Margin="2,3,16,0" VerticalAlignment="Top" />
+                    <StackPanel Grid.Column="1" Spacing="4">
+                      <TextBlock x:Name="PromptHint" FontSize="26" FontWeight="Bold" TextWrapping="Wrap" />
+                      <TextBlock x:Name="RequestCount" TextWrapping="Wrap" FontSize="19" Opacity="0.82" />
+                    </StackPanel>
+                  </Grid>
+                </Border>
+                <Button x:Name="ApplyButton" Grid.Row="4" Click="ApplyClick" Classes="accent" MinHeight="64" Padding="22,10"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="8">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock x:Name="ApplyLabel" Text="Apply prompt" FontSize="23" FontWeight="Bold" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    <TextBlock Grid.Column="1" x:Name="ApplyShortcut" Text="Ctrl+Enter" FontSize="17" VerticalAlignment="Center" Margin="8,0,0,0" />
+                  </Grid>
+                </Button>
+              </Grid>
+            </ScrollViewer>
+          </Border>
         </Grid>
-        <Grid Grid.Row="2" Margin="0,18,0,0">
-          <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-          </Grid.RowDefinitions>
-          <DockPanel Margin="0,0,0,8">
-            <TextBlock x:Name="CharacterCount" Classes="secondary" DockPanel.Dock="Right" />
-            <TextBlock Text="Prompt" FontSize="16" FontWeight="SemiBold" />
-            <TextBlock x:Name="PromptHint" Classes="secondary" Text="Kept when you replace the source" Margin="12,0,0,0" />
-          </DockPanel>
-          <Grid Grid.Row="1">
-            <TextBox x:Name="Prompt" AcceptsReturn="True" TextWrapping="Wrap" ScrollViewer.VerticalScrollBarVisibility="Auto"
-                     Height="94" Padding="12,9" FontSize="15" VerticalContentAlignment="Top" TextChanged="PromptChanged" PlaceholderText="Describe the changes to apply to each image…"
-                     AutomationProperties.Name="Reusable edit prompt" />
-          </Grid>
-          <Grid Grid.Row="2" Margin="0,16,0,0">
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="1.52*" />
-              <ColumnDefinition Width="1*" />
-              <ColumnDefinition Width="1*" />
-              <ColumnDefinition Width="1*" />
-              <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <StackPanel Margin="0,0,12,0">
-              <TextBlock Text="Model" Classes="caption" />
-              <ComboBox x:Name="Model" AutomationProperties.Name="Model" ToolTip.Tip="Flare for fast edits, Sunburst for fine detail." />
-            </StackPanel>
-            <StackPanel Grid.Column="1" Margin="0,0,12,0" ToolTip.Tip="Rendering quality. Higher levels can take longer and cost more.">
-              <TextBlock Text="Quality" Classes="caption" />
-              <ComboBox x:Name="Quality" AutomationProperties.Name="Quality" />
-            </StackPanel>
-            <StackPanel Grid.Column="2" Margin="0,0,12,0" ToolTip.Tip="How much planning the model does before rendering.">
-              <TextBlock Text="Complexity" Classes="caption" />
-              <ComboBox x:Name="Complexity" AutomationProperties.Name="Complexity" AutomationProperties.HelpText="Planning before rendering" />
-            </StackPanel>
-            <StackPanel Grid.Column="3" Margin="0,0,20,0" ToolTip.Tip="Auto uses standard filtering. Low is less restrictive. OpenAI safety rules still apply.">
-              <TextBlock Text="Moderation" Classes="caption" />
-              <ComboBox x:Name="Moderation" AutomationProperties.Name="Moderation" />
-            </StackPanel>
-            <Button x:Name="ApplyButton" Grid.Column="4" Click="ApplyClick" Classes="accent"
-                    VerticalAlignment="Bottom" MinWidth="208" MinHeight="40" Padding="16,8" HorizontalContentAlignment="Center">
-              <StackPanel Orientation="Horizontal">
-                <PathIcon Data="{StaticResource EditIcon}" />
-                <TextBlock x:Name="ApplyLabel" Text="Apply prompt" FontWeight="SemiBold" />
-                <TextBlock Text="Ctrl+Enter" FontSize="12" VerticalAlignment="Center" Margin="14,0,0,0" />
-              </StackPanel>
-            </Button>
-          </Grid>
-        </Grid>
-        <StackPanel Grid.Row="3">
-          <DockPanel x:Name="AutoRetryNotice" IsVisible="False" Margin="0,10,0,0">
+      </ScrollViewer>
+      <StackPanel Grid.Row="2" Margin="18,0">
+        <DockPanel x:Name="AutoRetryNotice" IsVisible="False" Margin="0,10,0,0">
             <Button x:Name="DisableAutoRetry" DockPanel.Dock="Right" Content="Turn off auto retry" Padding="9,4" Margin="10,0,0,0" />
             <TextBlock Classes="secondary" TextWrapping="Wrap"
                        Text="Auto retry is on. A failed edit can incur one extra API charge, even after a timeout." />
@@ -370,25 +497,34 @@
                      Text="Queue paused to protect unsaved results. Retry a save to continue, or stop pending edits." />
           <TextBlock x:Name="BatchProblem" IsVisible="False" Margin="0,10,0,0" Foreground="{DynamicResource Warning}" TextWrapping="Wrap" />
           <TextBlock x:Name="Notice" IsVisible="False" Margin="0,10,0,0" Foreground="{DynamicResource Warning}" TextWrapping="Wrap" />
-        </StackPanel>
-        <Border Grid.Row="4" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Divider}" Padding="0,12,0,0" Margin="0,18,0,0">
-          <DockPanel>
-            <Button x:Name="FolderButton" DockPanel.Dock="Right" Click="FolderClick" Content="Open folder" />
-            <Button x:Name="ChooseButton" DockPanel.Dock="Right" Click="ChooseClick" Margin="12,0,8,0" Content="Change…" AutomationProperties.Name="Change save folder" />
-            <ComboBox x:Name="Concurrency" DockPanel.Dock="Right" Width="76"
-                      AutomationProperties.Name="Maximum concurrent edits"
-                      ToolTip.Tip="Run this many edits at once. Lowering the limit lets active requests finish." />
-            <TextBlock DockPanel.Dock="Right" Text="Parallel edits" VerticalAlignment="Center" Margin="14,0,8,0" />
-            <PathIcon Data="{StaticResource FolderIcon}" />
-            <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="Save to" Margin="0,0,10,0" />
-            <TextBlock x:Name="FolderLabel" Classes="secondary" />
-          </DockPanel>
-        </Border>
-      </Grid>
+      </StackPanel>
+      <Border Grid.Row="3" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Divider}" Padding="20,8" Background="{DynamicResource Surface}">
+        <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto" MinHeight="33">
+          <PathIcon Data="{StaticResource FolderIcon}" Width="21" Height="21" Margin="0,0,10,0" />
+          <TextBlock Grid.Column="1" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="16" Text="Save to" Margin="0,0,14,0" />
+          <Border Grid.Column="2" BorderThickness="1" BorderBrush="{DynamicResource Divider}" Background="{DynamicResource CanvasFill}"
+                  Padding="10,0" CornerRadius="5" x:Name="Destination">
+            <TextBlock x:Name="FolderLabel" Classes="secondary" FontSize="16" Opacity="1" />
+          </Border>
+          <StackPanel Grid.Column="3" Orientation="Horizontal" Margin="8,0,12,0">
+            <Button x:Name="ChooseButton" Classes="plain link" Click="ChooseClick" AutomationProperties.Name="Change save folder">
+              <TextBlock Text="Change…" TextDecorations="Underline" />
+            </Button>
+            <Border Classes="rule" />
+            <Button x:Name="FolderButton" Classes="plain link" Click="FolderClick" AutomationProperties.Name="Open folder">
+              <StackPanel Orientation="Horizontal">
+                <PathIcon Data="{StaticResource FolderIcon}" /><TextBlock Text="Open folder" TextDecorations="Underline" />
+              </StackPanel>
+            </Button>
+          </StackPanel>
+          <TextBlock Grid.Column="5" Text="Parallel edits" FontSize="15" VerticalAlignment="Center" Margin="0,0,12,0" />
+          <ComboBox Grid.Column="6" x:Name="Concurrency" Width="80" AutomationProperties.Name="Maximum concurrent edits"
+                    ToolTip.Tip="Run this many edits at once. Lowering the limit lets active requests finish." />
+        </Grid>
+      </Border>
     </Grid>
-  </ScrollViewer>
     <Border x:Name="LicenseTarget" HorizontalAlignment="Left" VerticalAlignment="Top"
-            Width="8" Height="8" UseLayoutRounding="False" Background="Transparent"
+            Width="8" Height="8" UseLayoutRounding="False" Background="Transparent" chrome:WindowDecorationProperties.ElementRole="User"
             Focusable="False" IsHitTestVisible="True" ZIndex="1" />
   </Panel>
 </Window>

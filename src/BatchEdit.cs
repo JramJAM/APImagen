@@ -37,28 +37,15 @@ public partial class MainWindow
     internal BatchMode Mode => batchMode;
     internal int PickCount => picks.Count;
 
-    private void HeaderResized(object? sender, SizeChangedEventArgs e) => FitHeader();
-
-    private void FitHeader()
-    {
-        if (FileActions == null) return;
-        double width = SourceHeader.Bounds.Width;
-        BatchButtons.Classes.Set("tight", width < 414);
-        BatchButtons.Spacing = width < 414 ? 4 : 6;
-        double modes = Math.Max(326, ModeRow.Bounds.Width);
-        bool wrap = InGallery && width < modes + 106;
-        bool compact = InGallery && !wrap && width < modes + 214;
-        Grid.SetRow(FileActions, wrap ? 1 : 0);
-        FileActions.Margin = wrap ? new Thickness(0, 6, 0, 0) : default;
-        PasteCaption.IsVisible = BrowseCaption.IsVisible = !compact;
-        BrowseIconView.Margin = PasteIconView.Margin = new Thickness(0, 0, compact ? 0 : 8, 0);
-    }
-
     private void CombinedClick(object? sender, RoutedEventArgs e) =>
         SetBatchMode(batchMode == BatchMode.Combined ? BatchMode.Single : BatchMode.Combined);
     private void SplitClick(object? sender, RoutedEventArgs e) =>
         SetBatchMode(batchMode == BatchMode.Split ? BatchMode.Single : BatchMode.Split);
-    private void SingleClick(object? sender, RoutedEventArgs e) => SetBatchMode(BatchMode.Single);
+    private void SingleClick(object? sender, RoutedEventArgs e)
+    {
+        if (batchMode == BatchMode.Single) SingleButton.IsChecked = true;
+        else SetBatchMode(BatchMode.Single);
+    }
 
     private void RotationClick(object? sender, RoutedEventArgs e)
     {
@@ -341,36 +328,39 @@ public partial class MainWindow
     private void UpdateBatchControls(int promptLength)
     {
         bool batch = batchMode != BatchMode.Single;
-        BatchButtons.IsVisible = InGallery;
+        SingleButton.IsChecked = !batch;
         BatchButtons.IsEnabled = CanReplace && gallery.Length > 0;
         CombinedButton.IsChecked = batchMode == BatchMode.Combined;
         SplitButton.IsChecked = batchMode == BatchMode.Split;
         RotationButton.IsVisible = CanRotate;
         RotationButton.IsChecked = rotation;
-        SourceFooter.IsVisible = !batch;
+        RotationButton.IsEnabled = BatchButtons.IsEnabled;
+        Comparison.IsVisible = !InGallery;
         GalleryTools.IsVisible = GalleryActions.IsVisible = InGallery;
         GalleryActions.IsEnabled = CanReplace;
         GallerySort.IsEnabled = CanReplace && gallery.Length > 0;
         ReselectButton.IsEnabled = CanReplace && previousSelection != null && scanning == null;
-        ClearSelectionButton.IsVisible = SingleButton.IsVisible = batch;
+        ClearSelectionButton.IsVisible = batch;
         SelectAllButton.IsVisible = CanSelectAll;
         SelectAllButton.IsEnabled = picks.Count < gallery.Length && scanning == null;
         ClearSelectionButton.IsEnabled = picks.Count > 0;
         BatchProblem.IsVisible = false;
-        GalleryIcon.Data = (Avalonia.Media.Geometry)this.FindResource(rotation ? "RotationIcon" : "EditIcon")!;
-        if (!rotation) GalleryTitle.Text = "Choose a thumbnail to begin";
+        PlanIcon.Data = (Avalonia.Media.Geometry)this.FindResource(rotation ? "RotationIcon" :
+            batchMode == BatchMode.Combined ? "CombinedIcon" : batch ? "SplitIcon" : "ImageIcon")!;
         if (!batch)
         {
-            SelectionInfo.Text = gallery.Length == 1 ? "1 image" : $"{gallery.Length:N0} images";
-            PromptHint.Text = "Kept when you replace the source";
-            GalleryHint.Text = "Apply the prompt to one image at a time.";
+            SelectionInfo.Text = source == null ? gallery.Length == 1 ? "1 image" : $"{gallery.Length:N0} images"
+                : $"1 selected · {Dimensions.Text}";
+            bool retry = !InGallery && current?.NeedsSave == true;
+            PromptHint.Text = retry ? "Save result" : source == null ? "Single edit" : "1 image";
+            RequestCount.Text = retry ? "No new API request" : source == null
+                ? InGallery ? "Choose a thumbnail to begin" : "Choose an image to begin"
+                : "1 paid request · 1 result";
             return;
         }
         bool combined = batchMode == BatchMode.Combined;
         int locked = picks.Count(p => p.Locked);
         bool paired = rotation || !combined && locked > 0;
-        GalleryHint.Text = paired ? "Each edit uses all locked references and one unlocked image."
-            : combined ? $"Combine up to {ImageClient.MaxImages} images in one edit." : "Edit each image separately. Lock shared references if needed.";
         int requests = paired ? picks.Count - locked : combined && picks.Count > 0 ? 1 : picks.Count;
         string unit = requests == 1 ? "request" : "requests";
         string? blocked = BatchBlocker();
@@ -383,18 +373,13 @@ public partial class MainWindow
             : rotation ? $"{picks.Count:N0} selected"
             : locked > 0 ? $"{picks.Count} selected  ·  {locked} locked"
             : $"{picks.Count:N0} of {gallery.Length:N0} selected";
-        string cost = $"{requests} paid {unit}   ·   {requests} {(requests == 1 ? "result" : "results")}";
-        if (paired)
-        {
-            string mode = rotation ? "Rotation" : "Split Batch";
-            GalleryTitle.Text = requests == 0 ? mode : $"{mode}  ·  {requests} separate {(requests == 1 ? "edit" : "edits")}";
-            PromptHint.Text = needsTarget ? $"{mode}  ·  {locked} locked  ·  Select at least one unlocked image to edit"
-                : $"{mode}  ·  {locked} locked + {requests} {(requests == 1 ? "target" : "targets")}   →   {cost}";
-        }
-        else if (retainedOnly) PromptHint.Text = $"{locked} locked  ·  Add an image or change the prompt or settings to edit again";
-        else PromptHint.Text = picks.Count == 0
-            ? combined ? "Combined Batch  ·  Select images in order for one result" : "Split Batch  ·  One request per selected image"
-            : $"{picks.Count} selected   →   {cost}";
+        PromptHint.Text = paired ? $"{locked} locked + {requests} {(requests == 1 ? "target" : "targets")}"
+            : picks.Count == 0 ? combined ? "Combined Batch" : "Split Batch"
+            : locked > 0 ? $"{picks.Count} selected · {locked} locked" : $"{picks.Count} selected";
+        RequestCount.Text = needsTarget ? "Select at least one unlocked image to edit"
+            : !paired && retainedOnly ? "Add an image or change the prompt or settings to edit again"
+            : picks.Count == 0 ? combined ? "Select images in order for one result" : "One request per selected image"
+            : $"{requests} paid {unit} · {requests} {(requests == 1 ? "result" : "results")}";
         ApplyLabel.Text = loading ? "Checking…" : "Apply prompt";
         ToolTip.SetTip(ApplyButton, blocked ?? $"Send {requests} paid {unit} with the current prompt and settings");
         ApplyButton.IsEnabled = CanReplace && picks.Count > 0 && !retainedOnly && !preparing && blocked == null &&
@@ -443,6 +428,7 @@ public partial class MainWindow
             if (stop.IsCancellationRequested) return;
             first = queue.Jobs.Count;
             done = queue.SubmitBatch(inputs, plan, settings, key);
+            showJobs = true;
             previousSelection = new(batchMode, rotation, inputs);
             if (grouped) KeepLocked();
             else ClearPicks();

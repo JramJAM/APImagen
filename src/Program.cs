@@ -27,7 +27,7 @@ internal static class Program
                     editor.Concurrency.ItemCount == 10 && editor.Concurrency.SelectedIndex == 4 &&
                     editor.AutoRetryButton.IsChecked == false && !editor.ReselectButton.IsEnabled &&
                     editor.GallerySort.ItemCount == 4 && editor.GallerySort.SelectedIndex == 0 &&
-                    editor.RotationButton.Content is Avalonia.Controls.PathIcon { Data: not null } &&
+                    editor.RotationIconView.Data != null && editor.SingleButton.IsChecked == true &&
                     !editor.RotationButton.IsVisible && editor.RotationButton.IsChecked != true &&
                     !editor.ApplyButton.IsEnabled && license is { Length: > 0 };
                 editor.Close();

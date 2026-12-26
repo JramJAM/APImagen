@@ -2,7 +2,9 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
@@ -76,6 +78,7 @@ internal static partial class Program
             await TestLicense(Path.Combine(sandbox.FullName, "terms"));
             await TestEditor(sandbox.FullName);
             Console.WriteLine("Passed offline editor workflow and layout tests.");
+            await TestContactSheet(Path.Combine(sandbox.FullName, "sheet"));
             await TestQuickEdit(Path.Combine(sandbox.FullName, "quick"));
             await TestBatches(Path.Combine(sandbox.FullName, "batches"));
             await TestLongQueue(Path.Combine(sandbox.FullName, "queue"));
@@ -159,8 +162,8 @@ internal static partial class Program
         editor.Show();
         await Settle(editor);
         Check(editor.GetVisualDescendants().OfType<Button>().All(b => !Equals(b.Content, "License")) &&
-            editor.FolderButton.Bounds.Right >= editor.FolderButton.GetVisualParent()!.Bounds.Width - 1,
-            "Footer ends with Open folder");
+            BoundsInEditor(editor.FolderButton, editor).Right <= BoundsInEditor(editor.Concurrency, editor).Left + 1,
+            "Open folder precedes parallel edits in the footer");
         void Dismiss()
         {
             var terms = editor.OwnedWindows.OfType<LicenseWindow>().Single();
@@ -308,6 +311,14 @@ internal static partial class Program
         Check(mock.Prompt == prompt && mock.Options == showcase, "Showcase settings sent to mock");
         await Settle(editor);
         Capture(editor, "saved-edit", folder);
+        editor.Width = 1268;
+        editor.Height = 794;
+        editor.Appearance.Select("light");
+        await Settle(editor);
+        Check(BoundsInEditor(editor.SourcePreview, editor).Right <= BoundsInEditor(editor.ResultPreview, editor).Left + 1 &&
+            BoundsInEditor(editor.ResultPreview, editor).Right <= BoundsInEditor(editor.Prompt, editor).Left + 1,
+            "Source and edited result sit beside the prompt");
+        Capture(editor, "single-light", folder);
 
         string oldSource = mock.Input;
         using var paste = ImageFiles.PreviewResult(mock.Result);
@@ -356,7 +367,6 @@ internal static partial class Program
             && editor.ShowButton.IsEnabled && mock.Calls == 2, "Local recovery without billing again");
         editor.Width = 888;
         editor.Height = 645;
-        Application.Current!.RequestedThemeVariant = ThemeVariant.Light;
         await Settle(editor);
         Capture(editor, "compact-light", folder);
         Check(editor.ApplyButton.Bounds.Width > 0 && editor.SourceCanvas.Bounds.Height > 120 &&
@@ -389,6 +399,110 @@ internal static partial class Program
         Check(profile.ReadPreferences().Folder == custom, "Saved destination stays local");
         Console.WriteLine("Passed private destination, request and error checks.");
         Console.WriteLine("Passed fresh, partial and existing settings checks, including mock submissions.");
+    }
+
+    private static Rect BoundsInEditor(Control control, MainWindow editor) =>
+        new(control.TranslatePoint(default, editor)!.Value, control.Bounds.Size);
+
+    private static async Task TestContactSheet(string root)
+    {
+        string folder = Path.Combine(root, "Pictures", "JAM APImagen");
+        string scenes = Directory.CreateDirectory(Path.Combine(root, "scenes")).FullName;
+        for (int i = 0; i < SampleArt.SceneNames.Length; i++)
+            File.WriteAllBytes(Path.Combine(scenes, SampleArt.SceneNames[i] + ".png"), SampleArt.Series(i, false));
+        var profile = new LocalProfile(Path.Combine(root, "profile"), "offline-gallery", folder);
+        var mock = new MockEdit(SampleArt.Landscape(true));
+        var editor = new MainWindow(profile, new ImageClient(mock))
+        {
+            ShowActivated = false, ShowInTaskbar = false, WindowDecorations = WindowDecorations.None,
+            WindowStartupLocation = WindowStartupLocation.Manual, Position = new PixelPoint(0, 0),
+            Width = 1268, Height = 794
+        };
+        editor.Show();
+        editor.Appearance.Select("light");
+        const string prompt = "Use the first image as a color reference. Match its cool blues and soft afternoon light while keeping each scene’s original composition.";
+        editor.Prompt.Text = prompt;
+        await editor.ImportAsync(scenes);
+        await Settle(editor);
+        await Until(() => editor.ReadyTiles == 6);
+        void Click(Control control)
+        {
+            if (native) control.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            else
+            {
+                editor.UpdateLayout();
+                var center = BoundsInEditor(control, editor).Center;
+                editor.MouseMove(center);
+                editor.MouseDown(center, MouseButton.Left);
+                editor.MouseUp(center, MouseButton.Left);
+                editor.MouseMove(new Point(8, 72));
+            }
+        }
+        Click(editor.CombinedButton);
+        await editor.SelectImageAsync(0);
+        Click(editor.Tiles.Children.OfType<ToggleButton>().Single(b =>
+            AutomationProperties.GetAutomationId(b) == "LockImage0"));
+        Click(editor.RotationButton);
+        for (int i = 1; i < 6; i++) await editor.SelectImageAsync(i);
+        await Settle(editor);
+
+        Rect Area(Control control) => BoundsInEditor(control, editor);
+        void CheckSelection()
+        {
+            Check(editor.PickCount == 6 && editor.RotationButton.IsChecked == true && editor.ApplyButton.IsEnabled &&
+                editor.PromptHint.Text == "1 locked + 5 targets" && editor.RequestCount.Text == "5 paid requests · 5 results" &&
+                editor.CharacterCount.Text!.Contains(prompt.Length.ToString()) && editor.Queue.Jobs.Count == 0 && mock.Calls == 0,
+                "Rotation summary and counter stay accurate without submitting");
+            Check(editor.Viewport.Extent.Width <= editor.Viewport.Viewport.Width + 1 &&
+                Area(editor.PromptHint).Bottom <= Area(editor.ApplyButton).Top + 1 &&
+                Area(editor.RequestCount).Bottom <= Area(editor.ApplyButton).Top + 1,
+                "Request summary stays above Apply without horizontal scrolling");
+        }
+        CheckSelection();
+        var gallery = Area(editor.GalleryScroll);
+        var tiles = editor.Tiles.Children.OfType<Button>().Where(b => b is not ToggleButton).Select(Area).ToArray();
+        Check(!editor.Appearance.IsDark && gallery.Right <= Area(editor.Prompt).Left + 1 &&
+            tiles.Length == 6 && tiles.Select(t => t.Left).Distinct().Count() == 3 &&
+            tiles.Select(t => t.Top).Distinct().Count() == 2 &&
+            tiles.All(t => t.Top >= gallery.Top - 1 && t.Bottom <= gallery.Bottom + 1),
+            "Light contact sheet fits three columns and two full rows beside the inspector");
+        Check(Area(editor.RotationThumb).Center.X > Area(editor.RotationButton).Right - 30,
+            "Enabled Rotation has its thumb on the right");
+        Capture(editor, "contact-sheet-light", folder);
+        Click(editor.ResultsToggle);
+        await Settle(editor);
+        Check(editor.ResultList.IsEffectivelyVisible && editor.EmptyJobs.IsEffectivelyVisible &&
+            Area(editor.ResultList).Top >= Area(editor.GalleryScroll).Bottom && editor.AutoRetryButton.IsEffectivelyVisible,
+            "Results expand below the gallery");
+        Click(editor.ResultsToggle);
+        await Settle(editor);
+        CheckSelection();
+        Check(!editor.ResultList.IsVisible && editor.AutoRetryButton.IsEffectivelyVisible, "Collapsed queue actions");
+        Click(editor.RotationButton);
+        await Settle(editor);
+        Check(Area(editor.RotationThumb).Center.X < Area(editor.RotationButton).Right - 30 &&
+            editor.RequestCount.Text == "1 paid request · 1 result", "Disabled Rotation restores a combined edit");
+        Click(editor.RotationButton);
+        editor.Appearance.Select("dark");
+        await Settle(editor);
+        CheckSelection();
+        Check(editor.Appearance.IsDark, "Dark contact sheet");
+        Capture(editor, "contact-sheet-dark", folder);
+        editor.Width = 888;
+        editor.Height = 645;
+        await Settle(editor);
+        CheckSelection();
+        Capture(editor, "contact-sheet-compact", folder);
+        editor.Width = editor.MinWidth;
+        editor.Height = editor.MinHeight;
+        await Settle(editor);
+        CheckSelection();
+        Check(Area(editor.RotationButton).Top >= Area(editor.CombinedButton).Bottom &&
+            Area(editor.GalleryActions).Top >= Area(editor.GallerySort).Bottom &&
+            Area(editor.ResultActions).Top >= Area(editor.ResultsToggle).Bottom,
+            "Minimum window stacks tools without overlap");
+        Capture(editor, "contact-sheet-minimum", folder);
+        editor.Close();
     }
 
     private static async Task Settle(Window editor)

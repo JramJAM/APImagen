@@ -64,7 +64,7 @@ internal static partial class Program
             await Until(() => window.SelectAllButton.IsVisible && window.SelectAllButton.IsEnabled);
             Click(window.SelectAllButton);
             await Until(() => window.ApplyButton.IsEnabled && window.PickCount == count);
-            Check(window.PromptHint.Text!.Contains($"{count} paid requests") && mock.Calls == calls,
+            Check(window.RequestCount.Text!.Contains($"{count} paid requests") && mock.Calls == calls,
                 "Select all shows the complete cost and sends nothing");
         }
 
@@ -189,7 +189,7 @@ internal static partial class Program
         await Settle(window);
         double Left(Control control) => control.TranslatePoint(default, window)!.Value.X;
         Check(limit.IsEffectivelyVisible && limit.IsEnabled && limit.Bounds.Width > 0 &&
-            Left(limit) + limit.Bounds.Width <= Left(window.ChooseButton) + 1 &&
+            Left(window.FolderButton) + window.FolderButton.Bounds.Width <= Left(limit) + 1 &&
             auto.IsEffectivelyVisible && auto.IsEnabled && auto.Bounds.Width > 0 &&
             Left(auto) + auto.Bounds.Width <= Left(window.RetryFailedButton) + 1 &&
             queue.Queued == 95 && mock.Order.Order().SequenceEqual(Enumerable.Range(0, 5)),

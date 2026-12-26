@@ -35,7 +35,7 @@ public partial class MainWindow
         };
         public readonly Border Order = new()
         {
-            MinWidth = 28, Height = 28, Padding = new Thickness(4, 0), Margin = new Thickness(4),
+            MinWidth = 32, Height = 32, Padding = new Thickness(4, 0), Margin = new Thickness(10),
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top
         };
         public readonly Border Badge = new()
@@ -46,7 +46,7 @@ public partial class MainWindow
         public readonly ToggleButton LockButton = new()
         {
             Classes = { "photoLock" }, IsVisible = false, Width = 32, Height = 32,
-            Padding = default, CornerRadius = new CornerRadius(8),
+            Padding = default, CornerRadius = new CornerRadius(16),
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center
         };
@@ -131,7 +131,6 @@ public partial class MainWindow
         SourceHeading.Text = "Quick Edit";
         GalleryScroll.IsVisible = true;
         SourceCanvas.IsVisible = false;
-        FitHeader();
         SourceName.Text = "Reading folder…";
         Warn();
         UpdateControls();
@@ -166,8 +165,7 @@ public partial class MainWindow
         gallery = [];
         GalleryScroll.IsVisible = false;
         SourceCanvas.IsVisible = true;
-        FitHeader();
-        SourceHeading.Text = "Source";
+        SourceHeading.Text = "Single edit";
         RemoveTiles();
         Tiles.Height = 0;
     }
@@ -219,10 +217,12 @@ public partial class MainWindow
     private void RenderTiles()
     {
         if (!InGallery || gallery.Length == 0 || GalleryScroll.Bounds.Width <= 0) return;
-        double width = Math.Max(1, GalleryScroll.Bounds.Width - 18);
-        columns = Math.Max(2, (int)(width / 150));
+        double width = Math.Max(1, GalleryScroll.Bounds.Width - 4);
+        columns = Math.Max(2, (int)(width / 230));
         double tileWidth = Math.Floor(width / columns);
-        tileHeight = Math.Clamp(Math.Round(tileWidth * 0.72) + 32, 124, 180);
+        // Fit two rows when there is room, without flattening images when Results opens.
+        double ideal = Math.Round((tileWidth - 16) * 0.75) + 40;
+        tileHeight = Math.Clamp(Math.Floor(GalleryScroll.Bounds.Height / 2), Math.Min(ideal, 168), ideal);
         Tiles.Height = Math.Ceiling((double)gallery.Length / columns) * tileHeight;
         int first = Math.Max(0, (int)(GalleryScroll.Offset.Y / tileHeight) - 1) * columns;
         int last = Math.Min(gallery.Length,
@@ -254,7 +254,7 @@ public partial class MainWindow
             double left = i % columns * tileWidth, top = i / columns * tileHeight;
             Canvas.SetLeft(button, left);
             Canvas.SetTop(button, top);
-            const double inset = 11;
+            const double inset = 14;
             Canvas.SetLeft(tile.LockButton, left + tileWidth - inset - tile.LockButton.Width);
             Canvas.SetTop(tile.LockButton, top + inset);
         }
@@ -266,10 +266,15 @@ public partial class MainWindow
         var tile = new Tile();
         var caption = new TextBlock
         {
-            Text = name, FontSize = 12, TextAlignment = TextAlignment.Center,
-            Margin = new Thickness(2, 4, 2, 1), TextTrimming = TextTrimming.CharacterEllipsis
+            Text = name, FontSize = 15, TextAlignment = TextAlignment.Left,
+            Margin = new Thickness(4, 1, 4, 3), TextTrimming = TextTrimming.CharacterEllipsis
         };
         Grid.SetRow(caption, 1);
+        tile.Image.Margin = new Thickness(4);
+        var frame = new Border
+        {
+            Classes = { "frame" }, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(5)
+        };
         tile.Badge.Classes.Add("panel");
         tile.Badge.Child = tile.Status;
         tile.Order.Classes.Add("order");
@@ -278,7 +283,7 @@ public partial class MainWindow
         tile.Button.Content = new Grid
         {
             RowDefinitions = new RowDefinitions("*,Auto"),
-            Children = { tile.Image, tile.Hint, tile.Badge, tile.Order, caption }
+            Children = { tile.Image, frame, tile.Hint, tile.Badge, tile.Order, caption }
         };
         tile.Button.Classes.Add("tile");
         ToolTip.SetTip(tile.Button, name);
@@ -311,7 +316,7 @@ public partial class MainWindow
             if (next < 0 || next >= gallery.Length) return;
             e.Handled = true;
             double top = next / columns * tileHeight;
-            if (top < GalleryScroll.Offset.Y || top + tileHeight + 10 > GalleryScroll.Offset.Y + GalleryScroll.Bounds.Height)
+            if (top < GalleryScroll.Offset.Y || top + tileHeight > GalleryScroll.Offset.Y + GalleryScroll.Bounds.Height)
                 GalleryScroll.Offset = new Vector(0, top);
             RenderTiles();
             if (tiles.TryGetValue(next, out var target)) target.Button.Focus();
