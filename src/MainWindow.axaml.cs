@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text;
 using Avalonia;
 using Avalonia.Automation;
@@ -9,6 +10,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace APImagen;
 
@@ -58,6 +60,7 @@ public partial class MainWindow : Window
         queue.Changed += JobChanged;
         if (OperatingSystem.IsWindows())
         {
+            Win32Properties.AddWndProcHookCallback(this, ClientHitTest);
             PropertyChanged += (_, args) =>
             {
                 if (args.Property != ActualTransparencyLevelProperty) return;
@@ -72,6 +75,17 @@ public partial class MainWindow : Window
         LicenseTarget.AddHandler(PointerPressedEvent, LicensePressed, RoutingStrategies.Bubble, handledEventsToo: true);
         LicenseTarget.AddHandler(PointerMovedEvent, LicenseMoved, RoutingStrategies.Bubble, handledEventsToo: true);
         LicenseTarget.AddHandler(PointerReleasedEvent, LicenseReleased, RoutingStrategies.Bubble, handledEventsToo: true);
+        if (OperatingSystem.IsLinux())
+        {
+            // Fullscreen decorations are siblings of the editor, so presses on
+            // their floating title bar do not pass through the window itself.
+            Opened += (_, _) =>
+            {
+                if (this.GetVisualParent() is not InputElement host) return;
+                host.AddHandler(PointerPressedEvent, DecorationPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+                Closed += (_, _) => host.RemoveHandler(PointerPressedEvent, DecorationPressed);
+            };
+        }
         LicenseTarget.PointerCaptureLost += (_, e) =>
         {
             if (e.Pointer == licensePointer) licensePointer = null;
@@ -330,17 +344,48 @@ public partial class MainWindow : Window
 
     private async void KeyClick(object? sender, RoutedEventArgs e) => await ManageKeyAsync();
 
+    [DllImport("user32.dll")]
+    private static extern short GetKeyState(int key);
+
+    private nint ClientHitTest(nint window, uint message, nint wParam, nint lParam, ref bool handled)
+    {
+        const uint wmNcHitTest = 0x84;
+        const int htClient = 1;
+        const int shift = 0x10, control = 0x11, alt = 0x12, leftWin = 0x5B, rightWin = 0x5C;
+        // The extended Windows frame claims the top resize strip before Avalonia
+        // can route pointer events. Keep normal resize and caption handling intact.
+        if (message != wmNcHitTest || !IsExtendedIntoWindowDecorations || GetKeyState(shift) >= 0)
+            return 0;
+
+        var screen = new PixelPoint((short)lParam, (short)(lParam >> 16));
+        var client = this.PointToClient(screen);
+        if (!InsideTarget(client) || GetKeyState(control) < 0 || GetKeyState(alt) < 0 ||
+            GetKeyState(leftWin) < 0 || GetKeyState(rightWin) < 0) return 0;
+        handled = true;
+        return htClient;
+    }
+
+    private bool InsideTarget(Point point) =>
+        point.X >= 0 && point.X < LicenseTarget.Width && point.Y >= 0 && point.Y < LicenseTarget.Height;
+
     private bool InLicenseArea(PointerPoint point)
     {
         var buttons = point.Properties;
         return !buttons.IsRightButtonPressed && !buttons.IsMiddleButtonPressed &&
             !buttons.IsXButton1Pressed && !buttons.IsXButton2Pressed &&
-            point.Position.X >= 0 && point.Position.X < LicenseTarget.Width &&
-            point.Position.Y >= 0 && point.Position.Y < LicenseTarget.Height;
+            InsideTarget(point.Position);
     }
 
     private bool StillClick(PointerPoint point) =>
         InLicenseArea(point) && ((Vector)(point.Position - licenseStart)).Length < 4;
+
+    private void DecorationPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (WindowState != WindowState.FullScreen || e.Source is not Visual source ||
+            source == this || this.IsVisualAncestorOf(source)) return;
+        LicensePressed(sender, e);
+        if (licensePointer == e.Pointer) e.Pointer.Capture(LicenseTarget);
+    }
 
     private void LicensePressed(object? sender, PointerPressedEventArgs e)
     {

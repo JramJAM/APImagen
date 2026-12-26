@@ -1,4 +1,5 @@
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using Avalonia;
@@ -83,6 +84,7 @@ internal static partial class Program
         {
             if (native && OperatingSystem.IsWindows())
             {
+                await TestLicense(Path.Combine(sandbox.FullName, "terms"));
                 await TestContactSheet(Path.Combine(sandbox.FullName, "sheet"));
                 return;
             }
@@ -170,6 +172,46 @@ internal static partial class Program
         }
     }
 
+    [DllImport("user32.dll")]
+    private static extern bool GetKeyboardState([Out] byte[] state);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetKeyboardState(byte[] state);
+
+    [DllImport("user32.dll")]
+    private static extern nint SendMessageW(nint window, uint message, nint wParam, nint lParam);
+
+    private static void CheckWindowsRouting(MainWindow editor)
+    {
+        // Only change the test thread's key state. Exercise the native frame before
+        // sending any client input, without moving the system pointer.
+        nint handle = editor.TryGetPlatformHandle()!.Handle;
+        var origin = editor.PointToScreen(default);
+        int edge = (int)Math.Ceiling(8 * editor.RenderScaling);
+        var saved = new byte[256];
+        Check(GetKeyboardState(saved), "Read thread input state");
+        try
+        {
+            var keys = new byte[256];
+            for (int y = 0; y <= edge; y++)
+            for (int x = 0; x <= edge; x++)
+            {
+                nint point = ((origin.Y + y) << 16) | ((origin.X + x) & 0xffff);
+                keys[0x10] = keys[0xa0] = 0;
+                Check(SetKeyboardState(keys), "Reset modifiers");
+                nint normal = SendMessageW(handle, 0x84, 0, point);
+                keys[0x10] = keys[0xa0] = 0x80;
+                Check(SetKeyboardState(keys), "Set modifier");
+                nint hit = SendMessageW(handle, 0x84, 0, point);
+                Check(hit == (x < edge && y < edge ? 1 : normal), "Native client hit testing");
+            }
+            SendMessageW(handle, 0x200, 4, 0);
+            SendMessageW(handle, 0x201, 5, 0);
+            SendMessageW(handle, 0x202, 4, 0);
+        }
+        finally { Check(SetKeyboardState(saved), "Restore thread input state"); }
+    }
+
     private static async Task TestLicense(string root)
     {
         Directory.CreateDirectory(root);
@@ -203,7 +245,13 @@ internal static partial class Program
             KeyModifiers = KeyModifiers.Shift });
         editor.Prompt.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.LeftShift });
         Check(!editor.OwnedWindows.Any(), "Shift alone leaves the editor unchanged");
-        if (native)
+        if (native && OperatingSystem.IsWindows())
+        {
+            CheckWindowsRouting(editor);
+            await Until(() => editor.OwnedWindows.Any());
+            Dismiss();
+        }
+        else if (native)
         {
             new LicenseWindow().Show(editor);
             Dismiss();
@@ -230,6 +278,11 @@ internal static partial class Program
                 Check(editor.RenderScaling == scale, "Scaled test window");
                 var logo = editor.AppLogo.TranslatePoint(default, editor)!.Value;
                 var target = editor.LicenseTarget.TranslatePoint(new Point(4, 4), editor)!.Value;
+                Check(target == new Point(4, 4) && editor.LicenseTarget.Bounds.Size == new Size(8, 8),
+                    "Target aligned to the client origin");
+                for (int y = 0; y < 8; y++)
+                for (int x = 0; x < 8; x++)
+                    Check(editor.InputHitTest(new Point(x, y)) == editor.LicenseTarget, "Client input coverage");
                 var margin = new Point(logo.X / 2, 12);
                 byte[] Corner()
                 {
@@ -256,6 +309,8 @@ internal static partial class Program
                 Click(target, shift, MouseButton.Right);
                 Click(target, shift, MouseButton.Middle);
                 Click(margin, shift);
+                Click(new Point(8, 4), shift);
+                Click(new Point(4, 8), shift);
                 Click(logo + new Point(19, 19), shift);
                 foreach (var delta in new[] { new Point(5, 0), new Point(-5, 0), new Point(0, 5), new Point(0, -5) })
                     Click(target + delta, shift);
