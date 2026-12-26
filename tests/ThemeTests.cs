@@ -49,6 +49,11 @@ internal static partial class Program
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(library.Selected == "system" && appearance.IsDark && editor.AppearanceIcon.Data != null &&
             editor.PaletteButton.Bounds.Width > 0, "Appearance and palette controls");
+        Check(editor.FolderButton.Foreground is ISolidColorBrush folderInk &&
+            editor.ChooseButton.Foreground is ISolidColorBrush changeInk &&
+            editor.Foreground is ISolidColorBrush desktopInk && desktopInk.Color == folderInk.Color &&
+            desktopInk.Color == changeInk.Color && Appearance.Contrast(folderInk.Color, Colors.Black) >= 4.5,
+            "System Default links use the current desktop text color on a dark first frame");
         Click(editor.AppearanceButton);
         Check(!appearance.IsDark && new ThemeLibrary(directory).Selected == "light", "Persist light");
         Click(editor.AppearanceButton);

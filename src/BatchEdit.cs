@@ -349,8 +349,9 @@ public partial class MainWindow
             batchMode == BatchMode.Combined ? "CombinedIcon" : batch ? "SplitIcon" : "ImageIcon")!;
         if (!batch)
         {
-            SelectionInfo.Text = source == null ? gallery.Length == 1 ? "1 image" : $"{gallery.Length:N0} images"
-                : $"1 selected · {Dimensions.Text}";
+            SelectionInfo.Text = gallery.Length == 0 ? SourceName.Text
+                : source != null ? $"1 selected · {Dimensions.Text}"
+                : gallery.Length == 1 ? "1 image" : $"{gallery.Length:N0} images";
             bool retry = !InGallery && current?.NeedsSave == true;
             PromptHint.Text = retry ? "Save result" : source == null ? "Single edit" : "1 image";
             RequestCount.Text = retry ? "No new API request" : source == null

@@ -32,6 +32,9 @@
       <Setter Property="Padding" Value="6,5" />
       <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundAccentBrush}" />
     </Style>
+    <Style Selector="Grid.desktop Button.link">
+      <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+    </Style>
     <Style Selector="ToggleButton.plain:checked/template/ContentPresenter">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderBrush" Value="Transparent" />

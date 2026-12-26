@@ -212,11 +212,8 @@ public partial class MainWindow : Window
             Resources["AccentButtonBackground"] = this.FindResource("SystemControlForegroundBaseHighBrush")!;
             Resources["AccentButtonForeground"] = this.FindResource("Surface")!;
         }
-        if (!branded && appearance.Library.Current == null)
-        {
-            // Keep secondary links readable even when the desktop accent has low contrast.
-            Resources["SystemControlForegroundAccentBrush"] = this.FindResource("SystemControlForegroundBaseHighBrush")!;
-        }
+        // Resolve system text dynamically, including when the window first joins the visual tree.
+        Shell.Classes.Set("desktop", appearance.HighContrast || appearance.Library.Selected == "system");
         AppearanceIcon.Data = (Geometry?)this.FindResource(appearance.IsDark ? "MoonIcon" : "SunIcon");
         AppearanceButton.IsEnabled = !appearance.HighContrast;
         string label = appearance.HighContrast ? "High contrast is active" :
