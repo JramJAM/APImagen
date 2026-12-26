@@ -145,17 +145,15 @@ internal static partial class Program
         Click(window.CombinedButton);
         await Task.WhenAll(Enumerable.Range(0, 17).Select(window.SelectImageAsync));
         await window.ApplyAsync();
-        Check(!window.ApplyButton.IsEnabled && window.BatchProblem.Text!.Contains("10") && window.PickCount == 17,
-            "Oversized Combined selection blocked intact");
-        for (int i = 16; i >= 11; i--) await window.SelectImageAsync(i);
-        await window.ApplyAsync();
-        Check(window.PickCount == 11 && !window.ApplyButton.IsEnabled && window.BatchProblem.IsVisible &&
-            jobs.Count == 5 && mock.Calls == 5, "Eleven images cannot produce a partial Combined request");
-        await window.SelectImageAsync(10);
-        Check(window.PickCount == 10 && window.ApplyButton.IsEnabled, "Ten prepared sources allowed");
+        Check(!window.ApplyButton.IsEnabled && window.BatchProblem.IsVisible && window.BatchProblem.Text!.Contains("16") &&
+            ToolTip.GetTip(window.CombinedButton) is string tip && tip.Contains("16") &&
+            window.PickCount == 17 && jobs.Count == 5 && mock.Calls == 5,
+            "Seventeen inputs cannot produce a partial Combined request");
+        await window.SelectImageAsync(16);
+        Check(window.PickCount == 16 && window.ApplyButton.IsEnabled, "Sixteen prepared sources allowed");
         Click(window.SplitButton);
-        for (int i = 10; i < 16; i++) await window.SelectImageAsync(i);
-        Check(window.ApplyButton.IsEnabled && window.PromptHint.Text!.Contains("16 paid requests") &&
+        await window.SelectImageAsync(16);
+        Check(window.ApplyButton.IsEnabled && window.PromptHint.Text!.Contains("17 paid requests") &&
             LockFor(0).IsChecked == false && window.Tiles.Children.OfType<ToggleButton>()
                 .Where(b => b.IsVisible).All(b => b.IsChecked == false), "Large Split starts with unlocked picks");
         Click(window.ClearSelectionButton);
@@ -695,15 +693,15 @@ internal static partial class Program
             if (split)
             {
                 Click(window.SplitButton);
-                Check(!rotation.IsVisible && rotation.IsChecked == false && window.PickCount == 9,
+                Check(!rotation.IsVisible && rotation.IsChecked == false && window.PickCount == 15,
                     "Split clears Rotation");
                 Click(window.ClearSelectionButton);
                 Click(window.ClearButton);
                 window.GalleryScroll.Offset = default;
                 await Settle(window);
             }
-            int[] references = [3, 0, 2, 1, 4, 5, 6, 7, 8];
-            foreach (int i in references.Append(9).Append(10))
+            int[] references = [3, 0, 2, 1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
+            foreach (int i in references.Append(15).Append(16))
             {
                 await window.SelectImageAsync(i);
                 if (FindLock(i) == null)
@@ -713,28 +711,28 @@ internal static partial class Program
                 }
                 Lock(i);
                 if (!split && i == 3) Click(rotation);
-                if (i < 10) Check(FindLock(i)!.IsChecked == true, "Up to ten locks allowed");
+                if (i < 16) Check(FindLock(i)!.IsChecked == true, "Up to 16 locks allowed");
             }
-            Check(window.Notice.IsVisible && window.Notice.Text!.Contains("10") && FindLock(10)!.IsChecked == false &&
-                rotation.IsVisible == !split, "Eleventh lock refused visibly without changing modes");
+            Check(window.Notice.IsVisible && window.Notice.Text!.Contains("16") && FindLock(16)!.IsChecked == false &&
+                rotation.IsVisible == !split, "Seventeenth lock refused visibly without changing modes");
             await window.ApplyAsync();
-            Check(window.PickCount == 11 && !window.ApplyButton.IsEnabled && window.BatchProblem.Text!.Contains("9") &&
-                jobs.Count == 0, "Ten references plus a target blocked intact");
-            Lock(9);
-            if (!split) await window.SelectImageAsync(10);
+            Check(window.PickCount == 17 && !window.ApplyButton.IsEnabled && window.BatchProblem.Text!.Contains("15") &&
+                jobs.Count == 0, "Sixteen references plus a target blocked intact");
+            Lock(15);
+            if (!split) await window.SelectImageAsync(16);
             int count = split ? 2 : 1;
             Check(window.ApplyButton.IsEnabled && window.PromptHint.Text!.Contains($"{count} paid request"),
-                "One separate request per target with nine references");
+                "One separate request per target with 15 references");
             await window.ApplyAsync();
-            Check(jobs.Count == count && jobs.All(j => j.IsSaved) && window.PickCount == 9 &&
+            Check(jobs.Count == count && jobs.All(j => j.IsSaved) && window.PickCount == 15 &&
                 !window.ApplyButton.IsEnabled && mock.Requests.Count == (split ? 34 : 32),
                 "Only locked references are retained and cannot submit alone");
             for (int t = 0; t < count; t++)
             {
-                var group = references.Append(9 + t).ToArray();
+                var group = references.Append(15 + t).ToArray();
                 Check(jobs[t].Identities.SequenceEqual(group.Select(Source)) &&
                     mock.Requests.TakeLast(count).Count(actual => actual.SequenceEqual(group)) == 1,
-                    "Nine ordered references and one target per request in both modes");
+                    "Fifteen ordered references and one target per request in both modes");
             }
         }
         Click(window.CombinedButton);
@@ -748,7 +746,7 @@ internal static partial class Program
         Click(window.ClearButton);
         Click(window.CombinedButton);
         await Settle(window);
-        for (int i = 0; i <= 10; i++)
+        for (int i = 0; i <= 16; i++)
         {
             await window.SelectImageAsync(i);
             if (FindLock(i) == null)
@@ -759,16 +757,28 @@ internal static partial class Program
             Lock(i);
         }
         await window.ApplyAsync();
-        Check(FindLock(10)?.IsChecked == false && window.Notice.IsVisible && !window.ApplyButton.IsEnabled &&
-            window.PickCount == 11 && jobs.Count == 0, "Combined cannot lock or submit an eleventh source");
-        await window.SelectImageAsync(10);
+        Check(FindLock(16)?.IsChecked == false && window.Notice.IsVisible && !window.ApplyButton.IsEnabled &&
+            window.PickCount == 17 && jobs.Count == 0, "Combined cannot lock or submit a seventeenth source");
+        await window.SelectImageAsync(16);
         await window.ApplyAsync();
-        Check(jobs.Count == 1 && jobs[0].IsSaved && window.PickCount == 10 &&
-            mock.Requests.Last().SequenceEqual(Enumerable.Range(0, 10)), "Ten locks fit one Combined edit");
-        await window.SelectImageAsync(11);
+        Check(jobs.Count == 1 && jobs[0].IsSaved && window.PickCount == 16 &&
+            mock.Requests.Last().SequenceEqual(Enumerable.Range(0, 16)), "Sixteen locks fit one Combined edit");
+        await window.SelectImageAsync(17);
         await window.ApplyAsync();
-        Check(window.PickCount == 11 && jobs.Count == 1 && !window.ApplyButton.IsEnabled &&
+        Check(window.PickCount == 17 && jobs.Count == 1 && !window.ApplyButton.IsEnabled &&
             mock.Requests.Count == 35, "All carried locks count towards the next Combined limit");
+        Click(window.ClearSelectionButton);
+        Click(window.ReselectButton);
+        await Until(() => window.PickCount == 16 && window.ApplyButton.IsEnabled);
+        Check(window.SelectionInfo.Text!.Contains("16 locked") && mock.Requests.Count == 35,
+            "Reselect restores all 16 locks without sending");
+        mock.RejectNext = true;
+        await window.ApplyAsync();
+        Check(jobs.Count == 2 && jobs[1].CanRetry, "A rejected full-size group remains retryable");
+        await window.RetryEditAsync(jobs[1]);
+        Check(jobs.Count == 3 && jobs[2].IsSaved && mock.Requests.Count == 37 &&
+            mock.Requests.TakeLast(2).All(group => group.SequenceEqual(Enumerable.Range(0, 16))),
+            "Full-size retry preserves every input in order");
         window.Close();
         Console.WriteLine("Passed Rotation order, badges, overlap, retries, oversized selections and per-request limits.");
     }
@@ -781,6 +791,7 @@ internal static partial class Program
         public readonly ConcurrentQueue<int[]> Requests = new();
         public TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly ConcurrentDictionary<int, byte> rejected = new();
+        public bool RejectNext { get; set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
@@ -796,6 +807,7 @@ internal static partial class Program
             Requests.Enqueue(group);
             await Release.Task.WaitAsync(token);
             int target = group[^1];
+            if (RejectNext) { RejectNext = false; return new(HttpStatusCode.BadRequest); }
             if (target is 9 or 1 && rejected.TryAdd(target, 0)) return new(HttpStatusCode.BadRequest);
             return new(HttpStatusCode.OK)
             {

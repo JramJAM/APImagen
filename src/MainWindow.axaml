@@ -111,7 +111,7 @@
                     <ToggleButton x:Name="SplitButton" Classes="batch" Content="Split Batch" Click="SplitClick"
                                   ToolTip.Tip="Edit each unlocked image separately. Lock references to include them in every edit." />
                     <ToggleButton x:Name="CombinedButton" Classes="batch" Content="Combined Batch" Click="CombinedClick"
-                                  ToolTip.Tip="Use up to 10 images together in one request for one result" />
+                                  ToolTip.Tip="Use up to 16 images together in one request for one result" />
                     <ToggleButton x:Name="RotationButton" Classes="batch" IsVisible="False" Click="RotationClick"
                                   HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                                   AutomationProperties.Name="Rotation"

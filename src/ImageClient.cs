@@ -35,7 +35,7 @@ internal sealed record ImageInput(byte[] Bytes, string MimeType)
 internal sealed class ImageClient : IDisposable
 {
     // APImagen limits the number of originals in a single edit.
-    public const int MaxImages = 10;
+    public const int MaxImages = 16;
     public const int MaxDataUrlChars = 20_971_520;
     private readonly HttpClient http;
 
