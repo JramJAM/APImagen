@@ -2,7 +2,7 @@
 
 ## What is shared
 
-Both launchers run the same `src/APImagen.csproj` on .NET 10. Avalonia renders the same windows and controls with Win32 or X11. The edit workflow, model list, request serialization, validation, orientation, preview, PNG saving and recovery code are common. SkiaSharp supplies the image codecs. Platform-specific behavior is limited to desktop integration, protected storage, appearance and packaging.
+Both launchers run the same `src/APImagen.csproj` on .NET 10. Avalonia renders the same windows and controls with Win32, Wayland or X11. The edit workflow, model list, request serialization, validation, orientation, preview, PNG saving and recovery code are common. SkiaSharp supplies the image codecs. Platform-specific behavior is limited to desktop integration, protected storage, appearance and packaging.
 
 ## Quick Edit
 
@@ -58,7 +58,7 @@ The index check reads staged blobs. The history check covers commits since the a
 
 The checks recognize common Windows drives and shares, Linux and WSL locations, file URLs, shortened labels and serialized destination fields. They also check URL-decoded text. A historical archive traversal test has a single approved digest for its synthetic drive example. New staged files always receive the full check. An isolated name can look like ordinary text. Review all changes, messages and screenshot pixels before approving their exact contents. Reject unexpected directories in a build even if empty.
 
-On Ubuntu 26.04 install the .NET 10 SDK, system fonts and desktop libraries including fontconfig, X11, XRandR, XInput and libSM. For a graphical test on a machine without a display, install `xvfb` and `xauth`. Use `xdg-utils` and a desktop file manager for opening result files and folders. Linux uses X11 or XWayland. See [Avalonia on desktop Linux](https://docs.avaloniaui.net/docs/platform-specific-guides/linux/).
+On Ubuntu 26.04 install the .NET 10 SDK, system fonts and fontconfig. For native Wayland include libwayland-client, libwayland-cursor, libwayland-egl and libxkbcommon. The editor tries Wayland when `WAYLAND_DISPLAY` is set. If the compositor is unavailable, Avalonia can use X11 or XWayland with X11, XRandR, XInput and libSM installed. Unset `WAYLAND_DISPLAY` to use X11 explicitly. Use a desktop portal for file selection and `xdg-utils` and a desktop file manager for opening result files and folders. Linux keeps API keys in memory for the session and omits prompts from saved preferences.
 
 ## Tests
 
@@ -72,7 +72,13 @@ dotnet build tests/APImagen.Tests.csproj -c Release --no-restore -warnaserror
 dotnet run --project tests/APImagen.Tests.csproj -c Release --no-build
 ```
 
-The default run uses an isolated Avalonia display and the Skia renderer. For native Linux windows, run the following inside Linux or WSL 2.
+The default run uses an isolated Avalonia display and the Skia renderer. In a Wayland session or WSLg, run the following with X11 disabled. The test checks the actual window implementation and prints `Avalonia.Wayland`. It uses a generated bitmap directly and leaves the desktop clipboard alone.
+
+```sh
+env -u DISPLAY dotnet run --project tests/APImagen.Tests.csproj -c Release --no-build -- --native
+```
+
+For X11 and clipboard checks install `xvfb` and `xauth`. Expect `Avalonia.X11` on this separate display.
 
 ```sh
 env -u WAYLAND_DISPLAY xvfb-run -a -s "-screen 0 1520x990x24" dotnet run --project tests/APImagen.Tests.csproj -c Release --no-build -- --native --isolated-clipboard
@@ -102,7 +108,7 @@ The folders are `dist/windows/JAM APImagen/` and `dist/linux/JAM APImagen/`. The
 
 Verify on the same platform with the same Python and compression library that built the archive. The checks compare the commit, inventory, exact bytes, archive metadata and help files. Only transfer verified archives. Compare their SHA-256 hashes after any copy or rename. For a requested release, verify both platforms against the same reviewed commit, inspect each extracted package outside the source tree and verify the published downloads. Never upload a build directory, receipt or test capture folder.
 
-Each earlier reviewed manual retains its own screenshot pins for history checks. Upgrades from approved manuals with two through five images install the additional reviewed images exclusively. Linux installation needs hard-link support within the distribution filesystem. Unexpected or changed contents stop the upgrade.
+Each earlier reviewed manual retains its own screenshot pins for history checks. Upgrades from approved manuals with two through five images install the additional reviewed images exclusively. Linux upgrades can add the reviewed Avalonia.Wayland and NWayland libraries together. Linux installation needs hard-link support within the distribution filesystem. Unexpected or changed contents stop the upgrade.
 
 Both apps include the .NET runtime. The Windows executable extracts native dependencies in the user’s temporary area. The Linux launcher resolves its own directory and starts the native executable under `app/`. Preserve both Linux executable bits when transferring the folder. Check the editor, License window, app/LICENSE, app/THIRD-PARTY-NOTICES.txt and all six manual images using an isolated profile.
 

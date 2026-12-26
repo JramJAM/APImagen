@@ -29,21 +29,24 @@ internal static partial class Program
     [STAThread]
     public static int Main(string[] args)
     {
-        var builder = AppBuilder.Configure<App>();
+        AppBuilder builder;
         if (args.Contains("--native-appearance") && OperatingSystem.IsWindows())
         {
             native = true;
-            builder.UsePlatformDetect();
+            builder = App.DesktopBuilder();
             args = args.Where(arg => arg != "--native-appearance").ToArray();
         }
         else if (args.Contains("--native") && OperatingSystem.IsLinux())
         {
             native = true;
-            builder.UsePlatformDetect();
+            builder = App.DesktopBuilder();
             isolatedClipboard = args.Contains("--isolated-clipboard");
+            if (isolatedClipboard && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")))
+                throw new ArgumentException("Clipboard tests require an isolated X server.");
             args = args.Where(arg => arg is not ("--native" or "--isolated-clipboard")).ToArray();
         }
-        else builder.UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
+        else builder = AppBuilder.Configure<App>().UseSkia()
+            .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
         builder.SetupWithoutStarting();
         if (args is ["--capture", var folder])
         {
@@ -53,7 +56,9 @@ internal static partial class Program
         }
         else if (args.Length != 0) throw new ArgumentException("Use --capture and an output directory or no arguments.");
         int status = 1;
-        using var stop = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+        // Allow a slow software compositor to finish the full suite. Individual
+        // operations still have their own short timeouts.
+        using var stop = new CancellationTokenSource(TimeSpan.FromMinutes(15));
         Dispatcher.UIThread.Post(async () =>
         {
             try { await RunAsync(); status = 0; }
@@ -173,6 +178,14 @@ internal static partial class Program
         var editor = new MainWindow(local, new ImageClient(mock)) { ShowActivated = false, ShowInTaskbar = false };
         editor.Show();
         await Settle(editor);
+        if (native && OperatingSystem.IsLinux())
+        {
+            string? backend = editor.PlatformImpl?.GetType().Assembly.GetName().Name;
+            Console.WriteLine($"Window backend: {backend}");
+            if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY")))
+                Check(backend == "Avalonia.Wayland", "Native Wayland window");
+            if (isolatedClipboard) Check(backend == "Avalonia.X11", "Isolated X11 window");
+        }
         Check(editor.GetVisualDescendants().OfType<Button>().All(b => !Equals(b.Content, "License")) &&
             BoundsInEditor(editor.FolderButton, editor).Right <= BoundsInEditor(editor.Concurrency, editor).Left + 1,
             "Open folder precedes parallel edits in the footer");
@@ -347,7 +360,8 @@ internal static partial class Program
             Console.WriteLine("Passed isolated native clipboard and paste shortcut test.");
         }
         else await editor.LoadSourceAsync(() => ImageFiles.FromClipboard(paste));
-        Check(editor.ResultPreview.Source == null && editor.Prompt.Text == prompt && editor.Model.SelectedIndex == 1 &&
+        Check(editor.ApplyButton.IsEnabled && editor.ResultPreview.Source == null &&
+            editor.Prompt.Text == prompt && editor.Model.SelectedIndex == 1 &&
             editor.Quality.SelectedIndex == 5 && editor.Complexity.SelectedIndex == 2 &&
             editor.Moderation.SelectedIndex == 1, "Replace keeps prompt and settings");
         string parent = Directory.CreateDirectory(Path.Combine(root, ParentMarker)).FullName;
@@ -370,6 +384,8 @@ internal static partial class Program
             HasNoDestination(editor.Notice.Text) && mock.PrivateRequests, "Private save failure and retry");
         await editor.ApplyAsync();
         Check(mock.Calls == 2 && HasNoDestination(editor.Notice.Text), "Private retry makes no new request");
+        // Changing the destination usually takes longer than the double-click guard.
+        await Task.Delay(900);
         editor.SetFolder(folder);
         await editor.ApplyAsync();
         await editor.ApplyAsync();

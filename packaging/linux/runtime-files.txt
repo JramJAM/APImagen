@@ -16,6 +16,7 @@ Avalonia.Remote.Protocol.dll
 Avalonia.Skia.dll
 Avalonia.Themes.Fluent.dll
 Avalonia.Vulkan.dll
+Avalonia.Wayland.dll
 Avalonia.Win32.Automation.dll
 Avalonia.Win32.dll
 Avalonia.X11.dll
@@ -31,6 +32,7 @@ Microsoft.VisualBasic.Core.dll
 Microsoft.VisualBasic.dll
 Microsoft.Win32.Primitives.dll
 Microsoft.Win32.Registry.dll
+NWayland.dll
 SkiaSharp.dll
 System.AppContext.dll
 System.Buffers.dll

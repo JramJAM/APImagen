@@ -7,7 +7,7 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
-        var builder = AppBuilder.Configure<App>().UsePlatformDetect();
+        var builder = App.DesktopBuilder();
         if (args is not ["--check-install"]) return builder.StartWithClassicDesktopLifetime(args);
 
         // Exercise the packaged native backend and editor without opening a window,

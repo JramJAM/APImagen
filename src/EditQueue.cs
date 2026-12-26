@@ -73,11 +73,7 @@ internal sealed class EditJob(int number, string name, string[] identities, Sour
 
     internal void Notify()
     {
-        if (!IsBusy && clock.IsRunning)
-        {
-            clock.Stop();
-            FinishedAt = Environment.TickCount64;
-        }
+        if (!IsBusy && clock.IsRunning) clock.Stop();
         PropertyChanged?.Invoke(this, new(null));
     }
     internal void Tick() => PropertyChanged?.Invoke(this, new(nameof(Time)));
@@ -387,6 +383,9 @@ internal sealed class EditQueue(ImageClient client) : IDisposable
     {
         job.State = state;
         job.Problem = problem;
+        // A recovered save can finish long after the original edit timer stopped.
+        // Guard a second click on the button as it switches back to Apply.
+        if (!job.IsBusy) job.FinishedAt = Environment.TickCount64;
         if (!job.IsBusy && !job.NeedsSave) Untrack(job);
         if (state == EditState.Saved) Saved++;
         if (state == EditState.Stopped) Stopped++;

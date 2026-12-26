@@ -569,7 +569,9 @@ public partial class MainWindow : Window
                 previousSelection = new(BatchMode.Single, false, [new(stamp, false, false)]);
         }
         catch (Exception) { Warn("Could not prepare the edit. Try choosing the image again."); UpdateControls(); return; }
-        UpdateControls();
+        // A fast preparation failure can notify us before Submit returns the job.
+        if (!current.IsBusy) JobChanged(current);
+        else UpdateControls();
         ScrollToJob(queue.Jobs.Count - 1);
         await done;
     }

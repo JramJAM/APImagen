@@ -159,6 +159,37 @@ class BuildPrivacyTests(unittest.TestCase):
         for platform in ("windows", "linux"):
             self.check_upgrade(platform, QUEUE_REVISION)
 
+    def test_linux_wayland_upgrade(self):
+        legacy, args = self.prepare_upgrade("linux", QUEUE_REVISION)
+        platform, paths, _, _, _, revision, source, prior = args
+        publish = self.root / platform / "new"
+        fresh = publish.parent / "wayland"
+        inventory = "packaging/linux/runtime-files.txt"
+        names = legacy[inventory].splitlines()
+        with patch.object(build, "snapshot", return_value=legacy):
+            for name in ("Avalonia.Wayland.dll", "NWayland.dll"):
+                names.append(name.encode())
+                source[inventory] = b"\n".join(sorted(names)) + b"\n"
+                (publish / name).write_bytes(b"vendor fixture")
+                candidate = fresh / name
+                package = fresh / (name + ".tar.gz")
+                candidate.parent.mkdir(exist_ok=True)
+                files = build.assemble(platform, source, publish, candidate)
+                write_archive(platform, candidate, package, files)
+                upgrade = (platform, paths, candidate, package, files, revision, source, prior)
+                if name == "Avalonia.Wayland.dll":
+                    with self.assertRaises(ValueError):
+                        build.install(*upgrade)
+                    build.verify(platform, legacy, paths, QUEUE_REVISION)
+            collision = paths[0] / "app/NWayland.dll"
+            self.private(collision)
+            with self.assertRaises(ValueError):
+                build.install(*upgrade)
+            self.assertEqual(collision.read_bytes(), b"synthetic private data")
+            collision.unlink()
+            build.install(*upgrade)
+            build.verify(platform, source, paths, revision)
+
     def check_upgrade(self, platform, old):
         with self.subTest(platform=platform, old=old):
             legacy, args = self.prepare_upgrade(platform, old)

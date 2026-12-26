@@ -10,6 +10,15 @@ namespace APImagen;
 
 public partial class App : Application
 {
+    internal static AppBuilder DesktopBuilder()
+    {
+        var builder = AppBuilder.Configure<App>().UsePlatformDetect();
+        // Respect X11-only sessions, including isolated X servers on Wayland hosts.
+        if (OperatingSystem.IsLinux() && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")))
+            builder.UseWaylandWithFallback();
+        return builder;
+    }
+
     private ResourceDictionary? palette;
     private ThemeVariant? previous;
     internal bool HighContrast { get; private set; }

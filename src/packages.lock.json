@@ -25,6 +25,17 @@
           "Avalonia": "12.2.2"
         }
       },
+      "Avalonia.Wayland": {
+        "type": "Direct",
+        "requested": "[12.2.2, )",
+        "resolved": "12.2.2",
+        "contentHash": "9gVr4k56gOKDwvmksnclQvIPQ77l0mUrTbn21S2O0ThZyobMYLaSyk0tjFBFgmpIMV+9M7Khnic8K4nk5Hhi4g==",
+        "dependencies": {
+          "Avalonia": "12.2.2",
+          "Avalonia.FreeDesktop": "12.2.2",
+          "NWayland": "0.11.0"
+        }
+      },
       "System.Security.Cryptography.ProtectedData": {
         "type": "Direct",
         "requested": "[10.0.16, )",
@@ -156,6 +167,11 @@
         "type": "Transitive",
         "resolved": "0.11.7",
         "contentHash": "zCwrbHqXE77aR5+fMh+WVDBfnAFSqwsC69pM9iutyuuxGWXAB0KeAhhX7akWsqRcXSbgRNvRsVweXP2zVeVaEg=="
+      },
+      "NWayland": {
+        "type": "Transitive",
+        "resolved": "0.11.0",
+        "contentHash": "sTqw0WWcFd/UsF9JoWDn76+2CrCMrNZgR9jgTCqx2WTaSc/UmQ0pgo9Cbn/CRoEyXv+lIHhMygzFexv5p9ve8g=="
       },
       "SkiaSharp": {
         "type": "Transitive",

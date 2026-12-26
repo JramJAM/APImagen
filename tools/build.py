@@ -206,8 +206,12 @@ def install(platform, paths, fresh, package, files, revision, source, prior):
     check_proof(platform, source, (fresh, package, None), revision, proof)
     if prior is not None:
         old = prior["revision"]
-        # Only exact historical inventories can gain their missing screenshots.
+        # Verify the previous inventory before allowing any exclusive additions.
         additions = support(platform, revision).keys() - support(platform, old).keys()
+        if platform == "linux":
+            wayland = {"app/Avalonia.Wayland.dll", "app/NWayland.dll"}
+            if wayland <= files.keys() and wayland.isdisjoint(prior["files"]):
+                additions |= wayland
         require(prior["files"].keys() | additions == files.keys(), "old layout must be preserved separately")
         check_proof(platform, snapshot(old), paths, old, prior)
     require(check_existing(paths) == prior, "destination changed during build")
