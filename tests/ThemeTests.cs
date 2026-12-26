@@ -32,6 +32,62 @@ internal static partial class Program
         };
     }
 
+    private static async Task TestEditorAccents(MainWindow editor, string root)
+    {
+        var app = (App)Application.Current!;
+        var frame = editor.Tiles.GetVisualDescendants().OfType<Border>().First(b => b.Classes.Contains("frame"));
+        var locked = editor.Tiles.Children.OfType<Avalonia.Controls.Primitives.ToggleButton>()
+            .Single(b => b.IsChecked == true);
+        var track = editor.RotationButton.GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains("track"));
+        static Color Ink(IBrush? brush) => ((ISolidColorBrush)brush!).Color;
+        void CheckAccent(Color accent)
+        {
+            Check(Ink(frame.BorderBrush) == accent && Ink(editor.PlanIcon.Foreground) == accent &&
+                Ink(editor.CombinedButton.Presenter!.BorderBrush) == accent, "Selected tile, plan and mode follow accent");
+            Check(Ink(locked.Presenter!.Background) == accent && Ink(track.Background) == accent &&
+                Ink(editor.ApplyButton.Presenter!.Background) == accent, "Lock, Rotation and Apply follow accent");
+        }
+
+        Color initial = Ink(frame.BorderBrush);
+        var sample = Path.Combine(root, "palette.json");
+        File.WriteAllText(sample, JsonSerializer.Serialize(
+            SampleTheme("harbor", "Harbor", true, "#121E2D", "#1D3045", "#29435A", "#7DD8EA", "#E9F7FB")));
+        editor.Appearance.Library.Import(sample);
+        try
+        {
+            // Change only the test application's Fluent accent resource. Never alter the desktop.
+            foreach (string mode in new[] { "system", "dark", "light" })
+            {
+                editor.Appearance.Select(mode);
+                foreach (Color next in new[] { Colors.DarkOrchid, Colors.Firebrick })
+                {
+                    app.Resources["SystemAccentColor"] = next;
+                    await Settle(editor);
+                    CheckAccent(next);
+                }
+            }
+            editor.Appearance.Select("harbor");
+            app.Resources["SystemAccentColor"] = Colors.OrangeRed;
+            await Settle(editor);
+            CheckAccent(Color.Parse("#7DD8EA"));
+            app.UpdateContrast(new PlatformColorValues { ThemeVariant = PlatformThemeVariant.Dark,
+                ContrastPreference = ColorContrastPreference.High });
+            await Settle(editor);
+            CheckAccent(Colors.White);
+            app.UpdateContrast(new PlatformColorValues { ThemeVariant = PlatformThemeVariant.Light });
+            await Settle(editor);
+            CheckAccent(Color.Parse("#7DD8EA"));
+        }
+        finally
+        {
+            app.Resources.Remove("SystemAccentColor");
+            editor.Appearance.Select("system");
+        }
+        await Settle(editor);
+        CheckAccent(initial);
+        Console.WriteLine("Passed live Fluent accent, built-in variants, custom palette and contrast checks.");
+    }
+
     private static async Task TestThemes(string root)
     {
         string directory = Path.Combine(root, "isolated");

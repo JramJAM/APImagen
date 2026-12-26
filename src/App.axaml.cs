@@ -40,9 +40,10 @@ public partial class App : Application
         var paper = dark ? Brushes.Black : Brushes.White;
         var ink = dark ? Brushes.White : Brushes.Black;
         foreach (string name in new[] { "Workspace", "Surface", "CanvasFill", "Warning", "Success", "Divider",
-            "SystemControlForegroundBaseHighBrush", "SystemControlHighlightAccentBrush" })
+            "SystemControlForegroundBaseHighBrush", "SystemControlHighlightAccentBrush",
+            "AccentButtonBackground", "AccentButtonForeground" })
         {
-            if (high) Resources[name] = name is "Workspace" or "Surface" or "CanvasFill" ? paper : ink;
+            if (high) Resources[name] = name is "Workspace" or "Surface" or "CanvasFill" or "AccentButtonForeground" ? paper : ink;
             else if (Resources.ContainsKey(name)) Resources.Remove(name);
         }
         ContrastChanged?.Invoke();

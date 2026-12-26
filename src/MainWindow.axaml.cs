@@ -182,38 +182,8 @@ public partial class MainWindow : Window
 
     private void RefreshAppearance()
     {
-        // System Default keeps Fluent's live desktop accent. Explicit light and dark modes
-        // use the contact sheet colors. Imported palettes and high contrast take precedence.
-        bool dark = appearance.IsDark;
-        bool branded = !appearance.HighContrast && appearance.Library.Selected is "light" or "dark";
-        void ColorResource(string key, string hex)
-        {
-            if (branded) Resources[key] = new SolidColorBrush(Color.Parse(hex));
-            else Resources.Remove(key);
-        }
-        ColorResource("Workspace", dark ? "#1E2321" : "#F8F6F2");
-        ColorResource("Surface", dark ? "#171B19" : "#FFFFFF");
-        ColorResource("CanvasFill", dark ? "#242B28" : "#FAFAF9");
-        ColorResource("Divider", dark ? "#45514B" : "#C8CBC9");
-        ColorResource("SystemControlHighlightAccentBrush", dark ? "#83DBA9" : "#08652F");
-        ColorResource("SystemControlForegroundAccentBrush", dark ? "#A4EAC1" : "#004E27");
-        ColorResource("AccentButtonBackground", dark ? "#83DBA9" : "#004B29");
-        ColorResource("AccentButtonForeground", dark ? "#10251B" : "#FFFFFF");
-        ColorResource("AccentButtonBackgroundPointerOver", dark ? "#9AE9BC" : "#086338");
-        ColorResource("AccentButtonForegroundPointerOver", dark ? "#10251B" : "#FFFFFF");
-        ColorResource("AccentButtonBackgroundPressed", dark ? "#69C997" : "#003C20");
-        ColorResource("AccentButtonForegroundPressed", dark ? "#10251B" : "#FFFFFF");
-        ColorResource("ButtonBackground", dark ? "#28322D" : "#FAFAFA");
-        ColorResource("ButtonBorderBrush", dark ? "#637169" : "#BFC2C0");
-        ColorResource("ComboBoxBackground", dark ? "#242B28" : "#FFFFFF");
-        ColorResource("ComboBoxBorderBrush", dark ? "#637169" : "#919794");
-        if (appearance.HighContrast)
-        {
-            Resources["AccentButtonBackground"] = this.FindResource("SystemControlForegroundBaseHighBrush")!;
-            Resources["AccentButtonForeground"] = this.FindResource("Surface")!;
-        }
-        // Resolve system text dynamically, including when the window first joins the visual tree.
-        Shell.Classes.Set("desktop", appearance.HighContrast || appearance.Library.Selected == "system");
+        // Built-in light and dark change only the Fluent variant. Leave accent resources live.
+        Shell.Classes.Set("desktop", appearance.HighContrast || appearance.Library.Current == null);
         AppearanceIcon.Data = (Geometry?)this.FindResource(appearance.IsDark ? "MoonIcon" : "SunIcon");
         AppearanceButton.IsEnabled = !appearance.HighContrast;
         string label = appearance.HighContrast ? "High contrast is active" :

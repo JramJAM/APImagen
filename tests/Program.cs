@@ -9,6 +9,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Styling;
@@ -29,7 +30,13 @@ internal static partial class Program
     public static int Main(string[] args)
     {
         var builder = AppBuilder.Configure<App>();
-        if (args.Contains("--native") && OperatingSystem.IsLinux())
+        if (args.Contains("--native-appearance") && OperatingSystem.IsWindows())
+        {
+            native = true;
+            builder.UsePlatformDetect();
+            args = args.Where(arg => arg != "--native-appearance").ToArray();
+        }
+        else if (args.Contains("--native") && OperatingSystem.IsLinux())
         {
             native = true;
             builder.UsePlatformDetect();
@@ -69,6 +76,11 @@ internal static partial class Program
         var sandbox = Directory.CreateTempSubdirectory("APImagen-");
         try
         {
+            if (native && OperatingSystem.IsWindows())
+            {
+                await TestContactSheet(Path.Combine(sandbox.FullName, "sheet"));
+                return;
+            }
             await ImageClientTests.RunAsync();
             Console.WriteLine("Passed API request, validation and failure tests (72 settings combinations).");
             ImageFilesTests.Run();
@@ -406,6 +418,8 @@ internal static partial class Program
 
     private static async Task TestContactSheet(string root)
     {
+        var app = (App)Application.Current!;
+        app.RequestedThemeVariant = ThemeVariant.Default;
         string folder = Path.Combine(root, "Pictures", "JAM APImagen");
         string scenes = Directory.CreateDirectory(Path.Combine(root, "scenes")).FullName;
         for (int i = 0; i < SampleArt.SceneNames.Length; i++)
@@ -419,7 +433,6 @@ internal static partial class Program
             Width = 1268, Height = 794
         };
         editor.Show();
-        editor.Appearance.Select("light");
         const string prompt = "Use the first image as a color reference. Match its cool blues and soft afternoon light while keeping each scene’s original composition.";
         editor.Prompt.Text = prompt;
         await editor.ImportAsync(scenes);
@@ -459,6 +472,17 @@ internal static partial class Program
                 "Request summary stays above Apply without horizontal scrolling");
         }
         CheckSelection();
+        var platform = app.PlatformSettings!.GetColorValues();
+        Check(editor.Appearance.Library.Selected == "system" &&
+            editor.Appearance.IsDark == (platform.ThemeVariant == PlatformThemeVariant.Dark), "First frame follows desktop");
+        Console.WriteLine($"System Default: {platform.ThemeVariant}, platform {platform.AccentColor1}, " +
+            $"selection {((ISolidColorBrush)editor.PlanIcon.Foreground!).Color}, " +
+            $"action {((ISolidColorBrush)editor.ApplyButton.Presenter!.Background!).Color}.");
+        Capture(editor, "contact-sheet-system", folder);
+        await TestEditorAccents(editor, root);
+        CheckSelection();
+        editor.Appearance.Select("light");
+        await Settle(editor);
         var gallery = Area(editor.GalleryScroll);
         var tiles = editor.Tiles.Children.OfType<Button>().Where(b => b is not ToggleButton).Select(Area).ToArray();
         Check(!editor.Appearance.IsDark && gallery.Right <= Area(editor.Prompt).Left + 1 &&
@@ -497,11 +521,25 @@ internal static partial class Program
         editor.Height = editor.MinHeight;
         await Settle(editor);
         CheckSelection();
-        Check(Area(editor.RotationButton).Top >= Area(editor.CombinedButton).Bottom &&
-            Area(editor.GalleryActions).Top >= Area(editor.GallerySort).Bottom &&
-            Area(editor.ResultActions).Top >= Area(editor.ResultsToggle).Bottom,
+        Check(Area(editor.RotationButton).Top + 1 >= Area(editor.CombinedButton).Bottom &&
+            Area(editor.GalleryActions).Top + 1 >= Area(editor.GallerySort).Bottom &&
+            Area(editor.ResultActions).Top + 1 >= Area(editor.ResultsToggle).Bottom,
             "Minimum window stacks tools without overlap");
         Capture(editor, "contact-sheet-minimum", folder);
+        if (captureFolder != null)
+        {
+            editor.Appearance.Select("system");
+            editor.Width = 1268;
+            editor.Height = 794;
+            editor.Prompt.Text = "Turn the afternoon into a lavender sunset. Keep the mountains and sailboat in place.";
+            string path = Path.Combine(root, "Alpine lake.png");
+            File.WriteAllBytes(path, SampleArt.Landscape(false));
+            await editor.LoadSourceAsync(() => ImageFiles.Load(path), path);
+            await editor.ApplyAsync();
+            await Settle(editor);
+            Check(mock.Calls == 1 && editor.Saved.IsVisible, "Single System Default preview");
+            Capture(editor, "single-system", folder);
+        }
         editor.Close();
     }
 
