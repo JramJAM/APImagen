@@ -59,7 +59,17 @@ ROTATION_IMAGES = {
     "docs/screenshots/themes.png": "5f192aa24f0022fd2df97fcc80177e069f1a7b17a6653d69984ccf0b8672b29f",
     "docs/screenshots/workspace.png": "47506e3dc5686af69831c3d1c110387d8fdc1992a3e789fdbe982f4517ff01d5",
 }
-IMAGES = {
+# These revisions all used the six screenshots in the first published manual.
+FIRST_MANUAL_REVISIONS = frozenset({
+    "7760bfb4f0299a017529a0f5c7d57f8c6c8182e3",
+    "ce4245071ff9a99d5e39e20fea3618c8defdddaf",
+    "bc19acabc130061828fa99b279df4fda5ef17748",
+    "ffee1e68a0f94fe9af2fddbe36e6c511c32c108f",
+    "403a882d1c36e49286032561f5adfaa8a1405fe9",
+    "7fbb5c66aa0c9a2efe1332167c3abe4e999d251b",
+    "fa629a3c1e4c3a28a40557aad4b882c327051d3d",
+})
+FIRST_MANUAL_IMAGES = {
     **ICONS,
     "docs/screenshots/queue.png": "97821fe6dc7e02d8d6cac0912e94c593765e15530f4b1af6e62bd418162c1a51",
     "docs/screenshots/quick-edit.png": "1be9d16a9ea613c00f7ba672065dbe76b4079c29a1fede62858868353047f455",
@@ -67,6 +77,15 @@ IMAGES = {
     "docs/screenshots/saved-edit.png": "e3bec81fd6c36e1fa16a40fbb660568e734b8b0dd31c35e0f4eb7de6c98d1e76",
     "docs/screenshots/themes.png": "5f192aa24f0022fd2df97fcc80177e069f1a7b17a6653d69984ccf0b8672b29f",
     "docs/screenshots/workspace.png": "3c4306c7f85838fef86766b9d6ed4503b5eb4b1e8251638475c6f751f52c998e",
+}
+IMAGES = {
+    **ICONS,
+    "docs/screenshots/queue.png": "3fa3cb59a2f0b675206b39b44665f50c99b5d92464199a160343903f141e4e86",
+    "docs/screenshots/quick-edit.png": "54a99d51a039b6e34908579eabef3c25771195a2a49b0433b8ac5f8dc164add0",
+    "docs/screenshots/rotation.png": "da8a881a62ab676a0663146df73d5801a127c5fb386114c6e2e20dfec34eb65b",
+    "docs/screenshots/saved-edit.png": "a5937ccc714376e9611d228dbeccbf0c62bde43988110b9bcdd857a4e6785a53",
+    "docs/screenshots/themes.png": "5f192aa24f0022fd2df97fcc80177e069f1a7b17a6653d69984ccf0b8672b29f",
+    "docs/screenshots/workspace.png": "5da045f6fe918f1245ce68db0f3110b8c037dc9d8a0c3abe5ac50ff10c18fe52",
 }
 TEXT = re.compile(
     r"(?:\.gitignore|\.gitattributes|\.githooks/(?:pre-commit|pre-push|commit-msg|privacy)"
@@ -133,6 +152,8 @@ def approved_images(revision: str | None) -> dict[str, str]:
         return QUEUE_IMAGES
     if revision == ROTATION_REVISION:
         return ROTATION_IMAGES
+    if revision in FIRST_MANUAL_REVISIONS:
+        return FIRST_MANUAL_IMAGES
     return IMAGES
 
 

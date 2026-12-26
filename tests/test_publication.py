@@ -12,7 +12,8 @@ from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from privacy import (BATCH_IMAGES, BATCH_REVISION, IMAGES, LEGACY_IMAGES, LEGACY_REVISIONS,
+from privacy import (BATCH_IMAGES, BATCH_REVISION, FIRST_MANUAL_IMAGES, FIRST_MANUAL_REVISIONS,
+                     IMAGES, LEGACY_IMAGES, LEGACY_REVISIONS,
                      QUEUE_IMAGES, QUEUE_REVISION, QUICK_EDIT_IMAGES, QUICK_EDIT_REVISION,
                      ROTATION_IMAGES, ROTATION_REVISION, approved_images, manifest_paths)
 
@@ -39,22 +40,28 @@ class ImageApprovalTests(unittest.TestCase):
         self.assertEqual(len(BATCH_IMAGES), 6)
         self.assertEqual(BATCH_IMAGES.keys() | {"docs/screenshots/queue.png"}, QUEUE_IMAGES.keys())
         self.assertEqual(QUEUE_IMAGES.keys() | {"docs/screenshots/rotation.png"}, ROTATION_IMAGES.keys())
-        self.assertEqual(ROTATION_IMAGES.keys(), IMAGES.keys())
-        self.assertNotEqual(ROTATION_IMAGES, IMAGES)
+        self.assertEqual(len(FIRST_MANUAL_REVISIONS), 7)
+        self.assertIn("ce4245071ff9a99d5e39e20fea3618c8defdddaf", FIRST_MANUAL_REVISIONS)
+        self.assertEqual(ROTATION_IMAGES.keys(), FIRST_MANUAL_IMAGES.keys())
+        self.assertNotEqual(ROTATION_IMAGES, FIRST_MANUAL_IMAGES)
+        self.assertEqual(FIRST_MANUAL_IMAGES.keys(), IMAGES.keys())
+        self.assertNotEqual(FIRST_MANUAL_IMAGES, IMAGES)
         self.assertEqual(len(IMAGES), 8)
         self.assertIn("docs/screenshots/themes.png", IMAGES)
         current = (None, "f" * 40, "HEAD", QUICK_EDIT_REVISION[:7], BATCH_REVISION[:7],
-                   QUEUE_REVISION[:7], ROTATION_REVISION[:7])
+                   QUEUE_REVISION[:7], ROTATION_REVISION[:7], "20261225", "ce42450")
         for revisions, images in ((LEGACY_REVISIONS, LEGACY_IMAGES),
                                   ((QUICK_EDIT_REVISION,), QUICK_EDIT_IMAGES),
                                   ((BATCH_REVISION,), BATCH_IMAGES),
                                   ((QUEUE_REVISION,), QUEUE_IMAGES),
                                   ((ROTATION_REVISION,), ROTATION_IMAGES),
+                                  (FIRST_MANUAL_REVISIONS, FIRST_MANUAL_IMAGES),
                                   (current, IMAGES)):
             for revision in revisions:
                 self.assertIs(approved_images(revision), images)
                 self.assertEqual(manifest_paths(self.manifest(images), revision=revision), images)
-                for other in (LEGACY_IMAGES, QUICK_EDIT_IMAGES, BATCH_IMAGES, QUEUE_IMAGES, ROTATION_IMAGES, IMAGES):
+                for other in (LEGACY_IMAGES, QUICK_EDIT_IMAGES, BATCH_IMAGES, QUEUE_IMAGES, ROTATION_IMAGES,
+                              FIRST_MANUAL_IMAGES, IMAGES):
                     if images == other:
                         continue
                     with self.assertRaises(ValueError):
