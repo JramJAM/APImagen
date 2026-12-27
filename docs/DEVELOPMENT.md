@@ -22,6 +22,16 @@ Auto retry starts off. If enabled when an accepted job fails, even during local 
 
 Keep imported paths, gallery contents and job history out of logs, profiles, temporary caches and packages. Keep all test folders disposable and synthetic.
 
+## Browser editor
+
+The desktop owns the server, keys, save destination, editor state and queue. Each launch starts with the server off. Start Server opens a loopback listener and checks the local Tailscale CLI, adapter and address before opening a second listener. The desktop shows which addresses are available. If verification fails, only the loopback address is available. Remote use requires a standard Tailscale IPv4 adapter, the CLI in its normal install location and a tailnet policy that permits the connection. The app does not configure Tailscale or the firewall. HTTP relies on the Tailscale tunnel for encryption. Do not forward the port or put a public proxy in front of it.
+
+The embedded page, stylesheet and script are the only public resources. Pairing consumes a one-time code and returns an in-memory token bound to the peer. Reloading the page requires pairing again. Stop Server and closing the editor revoke all access. Jobs already added to the desktop queue continue when browser access stops.
+
+BrowserSession.cs dispatches operations to the editor. BrowserEditor.cs projects selected fields and uses opaque image handles. It rechecks the displayed revision before changing the shared editor or submitting a paid request. A separate display version keeps idle polls small. Browser uploads stay in memory, with limits of 50 MiB per file and 4,096 files or 384 MiB per import. Unclaimed uploads expire after ten minutes. Saved downloads verify the exact bytes against the job's digest. Manage keys, local folders and the installed theme library from the desktop.
+
+The normal test run uses loopback, simulated Tailscale status, generated inputs, disposable profiles and a mock edit handler. It checks pairing, revocation, cross-origin rejection, stale commands, browser imports, shared actions, downloads and recovery. Never run a test against a live tailnet or real editor profile. Both self-contained builds include the ASP.NET Core runtime from the .NET 10 SDK.
+
 ## Appearance
 
 `ThemeLibrary.cs` accepts JAM Theme Builder schema 2 individual exports and collections. Each theme supplies a unique ID, name, light or dark appearance, five RGB swatches and 40 swatch assignments. Reserved IDs are `system`, `dark` and `light`. Imports skip IDs already present. Reject repeated IDs within an export, unknown swatch references and invalid labels. The JSON import and saved library are each limited to 2 MiB and 256 entries.

@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="same-origin">
+  <title>JAM APImagen</title>
+  <link rel="stylesheet" href="/editor.css">
+  <script defer src="/editor.js"></script>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="brand" viewBox="0 0 32 32">
+      <path d="M4 20V8a4 4 0 0 1 4-4h10M28 16v8a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4l9-11 6 8 3-3 6 6"/>
+      <path fill="currentColor" d="m25 2 1.5 5.5L32 9l-5.5 1.5L25 16l-1.5-5.5L18 9l5.5-1.5Z" stroke="none"/>
+    </symbol>
+    <symbol id="folderIcon" viewBox="0 0 24 24">
+      <path d="M2 8V6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8Zm0 2h20"/>
+    </symbol>
+    <symbol id="uploadIcon" viewBox="0 0 24 24">
+      <path d="M12 15V3M6 9l6-6 6 6M3 14v4a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3v-4"/>
+    </symbol>
+    <symbol id="expandIcon" viewBox="0 0 24 24">
+      <path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/>
+    </symbol>
+    <symbol id="lockIcon" viewBox="0 0 24 24">
+      <rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2"/>
+    </symbol>
+    <symbol id="unlockIcon" viewBox="0 0 24 24">
+      <rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10-1m-5 9v2"/>
+    </symbol>
+  </svg>
+
+  <main id="welcome">
+    <form id="pair" autocomplete="off">
+      <div class="brand"><svg aria-hidden="true"><use href="#brand"/></svg>JAM APImagen</div>
+      <h1>Connect to your desktop</h1>
+      <p>Enter the code shown in APImagen. This browser will share your images, prompt and edit queue while the server is running.</p>
+      <label for="code">Pairing code</label>
+      <input id="code" type="text" inputmode="numeric" autocomplete="off" spellcheck="false"
+             pattern="[0-9]{8}" maxlength="8" minlength="8" placeholder="00000000" required autofocus>
+      <button id="connect" class="primary">Connect</button>
+      <p id="pairMessage" role="alert"></p>
+      <small>Use a trusted device. Your API key stays on the desktop.</small>
+    </form>
+  </main>
+
+  <template id="workspace">
+    <header>
+      <div class="bar row">
+        <div class="brand"><svg aria-hidden="true"><use href="#brand"/></svg>JAM APImagen</div>
+        <span class="live">Connected</span>
+        <div class="row">
+          <label for="theme">Theme</label>
+          <select id="theme" title="Change the desktop and browser theme"></select>
+          <button id="disconnect" title="Disconnect this browser and leave the desktop running">Disconnect</button>
+        </div>
+      </div>
+    </header>
+    <nav aria-label="Editor sections">
+      <a href="#images">Images</a><a href="#settings">Prompt</a><a href="#results">Results <span id="badge"></span></a>
+    </nav>
+    <div id="messages">
+      <div id="alert" class="row" hidden>
+        <span id="error" role="alert"></span><button id="dismiss">Dismiss</button>
+      </div>
+      <div id="transfer" class="row" hidden>
+        <span id="progress" role="status"></span><button id="cancelUpload">Cancel</button>
+      </div>
+    </div>
+    <main id="editor">
+      <section id="images" class="panel">
+        <div class="row heading">
+          <h2 id="sourceHeading">Single edit</h2>
+          <div class="row">
+            <input id="files" type="file" multiple accept="image/png,image/jpeg,image/webp" hidden>
+            <input id="folder" type="file" webkitdirectory multiple hidden>
+            <button id="import"><svg aria-hidden="true"><use href="#folderIcon"/></svg>Import folder</button>
+            <button id="browse"><svg aria-hidden="true"><use href="#uploadIcon"/></svg>Browse</button>
+          </div>
+        </div>
+        <div id="single" class="compare">
+          <div>
+            <h3>Source</h3>
+            <button class="canvas" id="original">
+              <img alt="Source preview" hidden>
+              <span id="empty">
+                <svg aria-hidden="true"><use href="#uploadIcon"/></svg>
+                <strong>Choose, drop or paste an image</strong>
+                <small>PNG, JPEG or WebP</small>
+              </span>
+            </button>
+            <p id="sourceName" class="caption"></p>
+          </div>
+          <div>
+            <h3>Result</h3>
+            <button class="canvas" id="result">
+              <img alt="Result preview" hidden>
+              <span id="resultHint"></span>
+            </button>
+            <div class="row caption">
+              <span id="resultStatus"></span><button id="download">Download PNG</button>
+            </div>
+          </div>
+        </div>
+        <div id="gallery" hidden>
+          <div id="modes" role="group" aria-label="Edit mode">
+            <button data-mode="Single">Single edit</button>
+            <button data-mode="Split">Split Batch</button>
+            <button data-mode="Combined">Combined Batch</button>
+          </div>
+          <div class="row">
+            <small id="modeHint"></small>
+            <label class="toggle" id="rotationLabel"><input type="checkbox" id="rotation">Rotation</label>
+          </div>
+          <div class="row toolbar">
+            <select id="sort" aria-label="Sort gallery" title="Sorting preserves selection order">
+              <option>Name · A to Z</option><option>Name · Z to A</option>
+              <option>Date · Oldest first</option><option>Date · Newest first</option>
+            </select>
+            <div class="row">
+              <button id="reselect" title="Restore the last submitted selection, order and locks">Reselect</button>
+              <button id="selectAll">Select all</button><button id="deselect">Clear</button>
+            </div>
+          </div>
+          <div class="row">
+            <span id="selection"></span>
+            <div class="row" id="imagePages">
+              <button aria-label="Previous images">‹</button><span></span><button aria-label="Next images">›</button>
+            </div>
+          </div>
+          <div id="tiles"></div>
+        </div>
+        <small id="uploadHint">Choose multiple files or a folder for Quick Edit. Only images directly in the folder are imported.</small>
+      </section>
+
+      <section id="settings" class="panel">
+        <div class="row heading">
+          <h2><label for="prompt">Prompt</label></h2>
+          <small id="characters"></small>
+        </div>
+        <textarea id="prompt" autocomplete="off" spellcheck="false" autocorrect="off"
+                  placeholder="Describe the changes to make…" rows="6"></textarea>
+        <small role="status" id="sync"></small>
+        <div id="conflict" hidden>
+          <details><summary>View shared prompt</summary><p id="shared"></p></details>
+          <div class="row">
+            <button id="useShared">Use shared</button><button id="useDraft">Send my draft</button>
+          </div>
+        </div>
+        <div class="properties">
+          <label for="model">Model</label><select id="model" title="Flare for speed or Sunburst for detail"></select>
+          <label for="quality">Quality</label><select id="quality" title="Higher quality can cost more and take longer"></select>
+          <label for="complexity">Complexity</label><select id="complexity" title="How much planning the model does"></select>
+          <label for="moderation">Moderation</label><select id="moderation" title="Low is less restrictive. OpenAI safety rules still apply."></select>
+        </div>
+        <div class="plan" aria-live="polite">
+          <strong id="requests"></strong>
+          <p class="warning" id="key">Set up an OpenAI API key on the desktop to edit.</p>
+          <p class="warning" id="notice"></p>
+          <p class="warning" id="problem"></p>
+          <p class="warning" id="autoNotice">Auto retry is on. A failed edit can incur one extra charge, even after a timeout.</p>
+        </div>
+        <button id="apply" class="primary" aria-keyshortcuts="Control+Enter Meta+Enter" title="Ctrl+Enter or Command+Enter"></button>
+        <small>OpenAI API charges apply to edits and retries. Results save as PNGs on your desktop.</small>
+      </section>
+
+      <section id="results" class="panel">
+        <div class="row heading">
+          <h2>Results <span id="jobCount"></span></h2>
+          <label class="row">Parallel edits <select id="parallel" title="Active edits finish even if you lower this limit"></select></label>
+        </div>
+        <div class="row">
+          <span id="summary"></span>
+          <div class="row">
+            <label class="toggle"><input id="autoRetry" type="checkbox">Auto retry</label>
+            <button id="stop" title="Cancel unsent edits. Submitted edits will finish.">Stop pending</button>
+            <button id="retryFailed"></button>
+            <button id="clear">Clear finished</button>
+          </div>
+        </div>
+        <p id="paused" class="warning">Queue paused to protect unsaved results. Retry a save to continue, or stop pending edits.</p>
+        <p id="recovery">Choose the save folder on your desktop. Retry save writes an existing result there at no extra charge. Download PNG saves a separate copy on this device.</p>
+        <div id="jobs"></div>
+        <div id="jobPages" class="row">
+          <button aria-label="Newer jobs">‹</button><span></span><button aria-label="Older jobs">›</button>
+        </div>
+      </section>
+    </main>
+
+    <dialog id="preview" aria-labelledby="previewTitle">
+      <div class="row">
+        <h3 id="previewTitle"></h3>
+        <button id="getPng">Download PNG</button><button id="close">Close</button>
+      </div>
+      <img id="large" alt="Enlarged image">
+    </dialog>
+    <dialog id="confirm" aria-labelledby="confirmTitle">
+      <h2 id="confirmTitle"></h2>
+      <p id="description"></p>
+      <div class="row">
+        <button id="cancel" autofocus>Cancel</button><button id="proceed" class="primary"></button>
+      </div>
+    </dialog>
+    <div id="drop" hidden>Drop images or a folder to import</div>
+  </template>
+  <div id="session"></div>
+  <template id="tile">
+    <div class="tile">
+      <button class="pick">
+        <img alt="Thumbnail">
+        <span class="order"></span><span class="status"></span>
+        <span class="name"></span>
+      </button>
+      <button class="expand"><svg aria-hidden="true"><use href="#expandIcon"/></svg></button>
+      <button class="lock"><svg aria-hidden="true"><use href="#lockIcon"/></svg></button>
+    </div>
+  </template>
+  <template id="job">
+    <article class="job">
+      <button class="thumbnail"><img alt="Job preview"></button>
+      <div class="details">
+        <strong></strong><small></small><p class="warning"></p>
+      </div>
+      <div class="row">
+        <button class="png">Download PNG</button>
+        <button class="save" title="Save on your desktop without a new API request">Retry save</button>
+        <button class="retry" title="Send a new paid request to the end of the queue">Retry</button>
+      </div>
+    </article>
+  </template>
+</body>
+</html>

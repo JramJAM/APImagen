@@ -190,6 +190,37 @@ class BuildPrivacyTests(unittest.TestCase):
             build.install(*upgrade)
             build.verify(platform, source, paths, revision)
 
+    def test_browser_runtime_upgrade_is_exact_and_preserves_collisions(self):
+        legacy, args = self.prepare_upgrade("linux", QUEUE_REVISION)
+        platform, paths, _, _, _, revision, source, prior = args
+        publish = self.root / platform / "new"
+        inventory = "packaging/linux/runtime-files.txt"
+        names = legacy[inventory].splitlines()
+        required = ["WebA.dll", "WebB.dll"]
+        fingerprint = hashlib.sha256("\n".join(required).encode()).hexdigest()
+        with patch.object(build, "snapshot", return_value=legacy), patch.object(build, "WEB_RUNTIME", fingerprint):
+            for name in required:
+                names.append(name.encode())
+                source[inventory] = b"\n".join(sorted(names)) + b"\n"
+                (publish / name).write_bytes(b"vendor fixture")
+                candidate = publish.parent / name
+                package = publish.parent / (name + ".tar.gz")
+                files = build.assemble(platform, source, publish, candidate)
+                write_archive(platform, candidate, package, files)
+                upgrade = (platform, paths, candidate, package, files, revision, source, prior)
+                if name == required[0]:
+                    with self.assertRaises(ValueError):
+                        build.install(*upgrade)
+                    build.verify(platform, legacy, paths, QUEUE_REVISION)
+            collision = paths[0] / "app" / required[1]
+            self.private(collision)
+            with self.assertRaises(ValueError):
+                build.install(*upgrade)
+            self.assertEqual(collision.read_bytes(), b"synthetic private data")
+            collision.unlink()
+            build.install(*upgrade)
+            build.verify(platform, source, paths, revision)
+
     def check_upgrade(self, platform, old):
         with self.subTest(platform=platform, old=old):
             legacy, args = self.prepare_upgrade(platform, old)

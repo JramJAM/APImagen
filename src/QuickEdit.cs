@@ -89,6 +89,7 @@ public partial class MainWindow
     }
 
     private string[] gallery = [];
+    private Dictionary<string, SourceStamp> browserGallery = [];
     private Dictionary<string, DateTime> modified = [];
     private readonly Dictionary<int, Tile> tiles = [];
     private readonly SemaphoreSlim thumbnailSlots = new(2);
@@ -122,29 +123,52 @@ public partial class MainWindow
         finally { selecting = false; UpdateControls(); }
     }
 
-    internal async Task ImportAsync(string directory)
+    private void BeginGallery()
     {
-        if (loading) return;
-        loading = true;
         ClearSource();
         CloseGallery();
         SourceHeading.Text = "Quick Edit";
         GalleryScroll.IsVisible = true;
         SourceCanvas.IsVisible = false;
-        SourceName.Text = "Reading folder…";
         Warn();
+    }
+
+    private void ShowGallery()
+    {
+        OrderGallery();
+        SourceName.Text = gallery.Length == 0 ? "No supported images" : "Select an image";
+        if (gallery.Length == 0)
+            Warn("No PNG, JPEG or WebP files found. Import a folder containing images, or browse for one file.");
+        GalleryScroll.Offset = default;
+        RenderTiles();
+    }
+
+    internal void ImportBrowserGallery(IReadOnlyList<SourceStamp> images)
+    {
+        if (!CanReplace || images.Count == 0 || images.Any(s => s.BrowserBytes == 0))
+            throw new ImageFileException("Cannot replace this gallery right now.");
+        var sources = images.ToDictionary(s => s.Path);
+        BeginGallery();
+        browserGallery = sources;
+        gallery = sources.Keys.ToArray();
+        modified = images.ToDictionary(s => s.Path, s => s.ModifiedUtc);
+        ShowGallery();
+        UpdateControls();
+    }
+
+    internal async Task ImportAsync(string directory)
+    {
+        if (loading) return;
+        loading = true;
+        BeginGallery();
+        SourceName.Text = "Reading folder…";
         UpdateControls();
         try
         {
             var dates = new Dictionary<string, DateTime>();
             gallery = await Task.Run(() => ImageFiles.ListImages(directory, dates));
             modified = dates;
-            OrderGallery();
-            SourceName.Text = gallery.Length == 0 ? "No supported images" : "Select an image";
-            if (gallery.Length == 0)
-                Warn("No PNG, JPEG or WebP files found. Import a folder containing images, or browse for one file.");
-            GalleryScroll.Offset = default;
-            RenderTiles();
+            ShowGallery();
         }
         catch (Exception)
         {
@@ -160,6 +184,7 @@ public partial class MainWindow
         ClearPicks();
         previousSelection = null;
         modified.Clear();
+        browserGallery.Clear();
         batchMode = BatchMode.Single;
         selected = -1;
         gallery = [];
@@ -180,7 +205,9 @@ public partial class MainWindow
     private void OrderGallery()
     {
         // Snapshot modification dates during import. Changing sort never reopens files.
-        var byName = gallery.Order(StringComparer.OrdinalIgnoreCase).ThenBy(path => path, StringComparer.Ordinal);
+        IEnumerable<string> entries = browserGallery.Count == 0 ? gallery : browserGallery.Keys;
+        var byName = entries.OrderBy(path => Path.GetFileName(path), StringComparer.OrdinalIgnoreCase)
+            .ThenBy(path => Path.GetFileName(path), StringComparer.Ordinal);
         gallery = GallerySort.SelectedIndex switch
         {
             1 => byName.Reverse().ToArray(),
@@ -192,6 +219,7 @@ public partial class MainWindow
 
     private void SortGallery(object? sender, SelectionChangedEventArgs args)
     {
+        browser?.Refresh();
         if (!InGallery || gallery.Length == 0) return;
         string? single = selected >= 0 ? gallery[selected] : null;
         OrderGallery();
@@ -325,8 +353,19 @@ public partial class MainWindow
         return tile;
     }
 
+    // Snapshot the identity on the UI thread. The worker must never resolve a
+    // browser-supplied filename or look up a reused index after a sort/import.
+    internal Func<Bitmap> GalleryThumbnail(int index, int edge)
+    {
+        string path = gallery[index];
+        var stamp = (selected == index ? source?.Stamp : LookupPick(index)?.Stamp)
+            ?? browserGallery.GetValueOrDefault(path);
+        return () => stamp == null ? ImageFiles.Thumbnail(path, edge) : ImageFiles.Thumbnail(stamp, edge);
+    }
+
     private async Task DecodeTileAsync(Tile tile, string path, CancellationToken token, SourceStamp? stamp = null)
     {
+        stamp ??= browserGallery.GetValueOrDefault(path);
         int generation = ++tile.Generation;
         try
         {
@@ -388,6 +427,7 @@ public partial class MainWindow
         }
         if (index == selected && source != null) return;
         string path = gallery[index];
+        var upload = browserGallery.GetValueOrDefault(path);
         int version = ++selectionVersion;
         selected = index;
         foreach (var (i, tile) in tiles) tile.Button.Classes.Set("selected", i == index);
@@ -399,7 +439,8 @@ public partial class MainWindow
         try
         {
             if (version != selectionVersion) return;
-            var prepared = await Task.Run(() => ImageFiles.Load(path));
+            var prepared = await Task.Run(() => upload == null
+                ? ImageFiles.Load(path, gallery: true) : ImageFiles.Load(upload, 1600));
             if (version != selectionVersion) { prepared.Dispose(); return; }
             AcceptSource(prepared, path);
             if (tiles.TryGetValue(selected, out var tile)) ShowPreparedTile(tile, prepared);

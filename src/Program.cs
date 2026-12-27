@@ -23,6 +23,9 @@ internal static class Program
                 var editor = new MainWindow(profile, client);
                 using var license = typeof(Program).Assembly.GetManifestResourceStream("APImagen.License");
                 bool ready = editor.AppearanceIcon.Data != null && editor.PaletteButton.Content != null &&
+                    editor.BrowserServer == null && Equals(editor.ServerButton.Content, "Start Server") &&
+                    new[] { "index.html", "editor.css", "editor.js" }.All(name =>
+                        typeof(Program).Assembly.GetManifestResourceInfo("APImagen." + name) != null) &&
                     editor.CombinedButton.Content != null && editor.SplitButton.Content != null &&
                     editor.Concurrency.ItemCount == 10 && editor.Concurrency.SelectedIndex == 4 &&
                     editor.AutoRetryButton.IsChecked == false && !editor.ReselectButton.IsEnabled &&

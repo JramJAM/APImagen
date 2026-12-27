@@ -92,6 +92,9 @@ internal static partial class Program
             Console.WriteLine("Passed API request, validation and failure tests (72 settings combinations).");
             ImageFilesTests.Run();
             Console.WriteLine("Passed image preparation and local save tests.");
+            await ServerTests.RunAsync();
+            await TestBrowserImages(Path.Combine(sandbox.FullName, "browser-images"));
+            await TestBrowserEditor(Path.Combine(sandbox.FullName, "browser-session"));
             TestProfile(Path.Combine(sandbox.FullName, "profile"));
             Console.WriteLine("Passed local profile and credential tests.");
             await TestLicense(Path.Combine(sandbox.FullName, "terms"));

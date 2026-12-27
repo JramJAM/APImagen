@@ -8,9 +8,27 @@ using SkiaSharp;
 
 namespace APImagen;
 
-// Session-only identity for an original file. Never include it in a request or profile.
+// Session-only source identity. An upload owns its bytes for as long as the gallery
+// or a queued edit needs them. The opaque ID cannot be opened as a filesystem path.
 internal sealed class SourceStamp(string path, byte[] digest)
 {
+    private readonly byte[]? browser;
+    internal int BrowserBytes => browser?.Length ?? 0;
+    internal DateTime ModifiedUtc { get; }
+    internal SourceStamp(string name, ReadOnlySpan<byte> bytes, DateTime modifiedUtc)
+        : this($"\0upload-{Guid.NewGuid():N}/{name}", SHA256.HashData(bytes))
+    {
+        browser = bytes.ToArray();
+        ModifiedUtc = modifiedUtc;
+    }
+
+    internal MemoryStream OpenBrowser()
+    {
+        if (browser == null || !Matches(SHA256.HashData(browser)))
+            throw new ImageFileException("The uploaded image is unavailable. Select it again to continue.");
+        return new MemoryStream(browser, writable: false);
+    }
+
     internal string Path { get; } = path;
     internal bool Matches(ReadOnlySpan<byte> hash) => hash.SequenceEqual(digest);
     public override string ToString() => "Source file (private)";
@@ -28,9 +46,12 @@ internal class ImageFileException(string message) : Exception(message) { }
 internal sealed class InvalidResultException() : ImageFileException(
     "OpenAI did not return a usable PNG. Check your API usage before trying again.") { }
 
-internal static class ImageFiles
+internal static partial class ImageFiles
 {
     private static readonly Lock LargeDecode = new();
+    private const int SourceLimit = 50 * 1024 * 1024;
+    // The API client caps the full base64-encoded JSON response at 128 MiB.
+    private const int ResultLimit = 96 * 1024 * 1024;
 
     public static string[] ListImages(string directory, Dictionary<string, DateTime>? modified = null)
     {
@@ -41,7 +62,7 @@ internal static class ImageFiles
                 IgnoreInaccessible = false,
                 AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Hidden | FileAttributes.System
             };
-            return new DirectoryInfo(directory).EnumerateFiles("*", options)
+            return new DirectoryInfo(ResolveDirectory(directory)).EnumerateFiles("*", options)
                 .Where(file => !file.Name.StartsWith('.') &&
                     file.Extension.ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".webp")
                 .Where(file => IsRegularFile(file.FullName))
@@ -75,8 +96,8 @@ internal static class ImageFiles
 
     private const string Changed = "The source image changed or is unavailable. Select it again to continue.";
 
-    // The queue only retains a path and digest. Read exactly the initial length, even
-    // if another process keeps appending, and validate the header without decoding pixels.
+    // For local files the queue only retains a path and digest. Read exactly the initial
+    // length even if another process appends, and check the header without decoding pixels.
     public static SourceStamp Capture(string path) => ReadFile(path, (fullPath, input, length) =>
     {
         var stamp = new SourceStamp(fullPath, Fingerprint(input, length));
@@ -111,20 +132,33 @@ internal static class ImageFiles
 
     public static void Verify(SourceStamp stamp)
     {
+        if (stamp.BrowserBytes > 0)
+        {
+            stamp.OpenBrowser().Dispose();
+            return;
+        }
         if (!ReadFile(stamp.Path, (_, input, length) => stamp.Matches(Fingerprint(input, length)), queued: true))
             throw new ImageFileException(Changed);
     }
 
-    public static SourceImage Load(string path, int previewEdge = 1600) => Load(path, null, previewEdge);
+    public static SourceImage Load(string path, int previewEdge = 1600, bool gallery = false) =>
+        Load(path, null, previewEdge, gallery);
 
-    public static SourceImage Load(SourceStamp stamp, int previewEdge = 288) => Load(stamp.Path, stamp, previewEdge);
+    public static SourceImage Load(SourceStamp stamp, int previewEdge = 288) => Load(stamp.Path, stamp, previewEdge, false);
 
-    private static SourceImage Load(string path, SourceStamp? stamp, int previewEdge) =>
+    private static SourceImage Load(string path, SourceStamp? stamp, int previewEdge, bool gallery) =>
         ReadSnapshot(path, stamp, (identity, codec) =>
-            Prepare(Path.GetFileName(identity.Path), codec, previewEdge) with { Stamp = identity });
+            Prepare(Path.GetFileName(identity.Path), codec, previewEdge) with { Stamp = identity }, gallery: gallery);
 
-    private static T ReadSnapshot<T>(string path, SourceStamp? stamp, Func<SourceStamp, SKCodec, T> read) =>
-        ReadFile(path, (fullPath, input, length) =>
+    private static T ReadSnapshot<T>(string path, SourceStamp? stamp, Func<SourceStamp, SKCodec, T> read,
+        int limit = SourceLimit, bool gallery = false)
+    {
+        if (stamp is { BrowserBytes: > 0 })
+        {
+            using var upload = stamp.OpenBrowser();
+            return ReadCodec(upload, codec => read(stamp, codec));
+        }
+        return ReadFile(path, (fullPath, input, length) =>
         {
             // Hash and decode the same immutable snapshot, never a second open of the path.
             byte[] bytes = new byte[length];
@@ -134,10 +168,24 @@ internal static class ImageFiles
                 throw new ImageFileException(Changed);
             using var snapshot = new MemoryStream(bytes, writable: false);
             return ReadCodec(snapshot, codec => read(stamp ?? new SourceStamp(fullPath, digest), codec));
-        }, queued: stamp != null);
+        }, queued: stamp != null, limit: limit, pinParent: gallery);
+    }
+
+    // A download must use exactly the bytes of the saved result. The file can be
+    // replaced after a job finishes, so never verify one open and return another.
+    internal static byte[] SavedPng(SourceStamp stamp) =>
+        ReadFile(stamp.Path, (_, input, length) =>
+        {
+            byte[] bytes = new byte[length];
+            input.ReadExactly(bytes);
+            ReadOnlySpan<byte> signature = [137, 80, 78, 71, 13, 10, 26, 10];
+            if (input.ReadByte() != -1 || !bytes.AsSpan().StartsWith(signature) ||
+                !stamp.Matches(SHA256.HashData(bytes))) throw new ImageFileException(Changed);
+            return bytes;
+        }, queued: true, limit: ResultLimit);
 
     public static Bitmap Thumbnail(SourceStamp stamp, int edge) =>
-        ReadSnapshot(stamp.Path, stamp, (_, codec) => DecodeThumbnail(codec, edge));
+        ReadSnapshot(stamp.Path, stamp, (_, codec) => DecodeThumbnail(codec, edge), ResultLimit);
 
     public static Bitmap Thumbnail(string path, int edge) =>
         ReadFile(path, (_, input, _) => ReadCodec(input, codec => DecodeThumbnail(codec, edge)));
@@ -155,7 +203,8 @@ internal static class ImageFiles
         catch (Exception) { throw new ImageFileException("Could not make a thumbnail."); }
     }
 
-    private static T ReadFile<T>(string path, Func<string, FileStream, int, T> read, bool queued = false)
+    private static T ReadFile<T>(string path, Func<string, FileStream, int, T> read, bool queued = false,
+        int limit = SourceLimit, bool pinParent = true)
     {
         try
         {
@@ -163,9 +212,9 @@ internal static class ImageFiles
             if (!IsRegularFile(fullPath) || (File.GetAttributes(fullPath) &
                 (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Device)) != 0)
                 throw new InvalidDataException();
-            using var input = File.OpenRead(fullPath);
+            using var input = OpenRegularFile(fullPath, pinParent && !queued);
             long length = input.Length;
-            if (length > 50 * 1024 * 1024)
+            if (length > limit)
                 throw new ImageFileException(queued ? Changed : "Choose an image file of 50 MiB or less.");
             return read(fullPath, input, (int)length);
         }

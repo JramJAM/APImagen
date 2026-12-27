@@ -92,6 +92,7 @@ TEXT = re.compile(
     r"|LICENSE|THIRD-PARTY-NOTICES\.txt|README\.md|AGENTS\.md|Directory\.Build\.props"
     r"|docs/DEVELOPMENT\.md|packaging/linux/(?:launch\.sh|runtime-files\.txt)"
     r"|(?:tools|tests)/[A-Za-z0-9_]+\.py|scripts/build-(?:linux\.sh|windows\.ps1)"
+    r"|src/(?:index\.html|editor\.css|editor\.js)"
     r"|(?:tests|src)/(?:[A-Za-z0-9_.-]+\.(?:cs|axaml|csproj)|app\.manifest|packages\.lock\.json))"
 )
 # These checks supplement review. Arbitrary prose cannot reliably be classified as a private prompt.

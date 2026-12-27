@@ -9,7 +9,7 @@ internal enum BatchMode { Single, Combined, Split }
 
 public partial class MainWindow
 {
-    private sealed class Pick(int index, string path)
+    private sealed class Pick(int index, string path, SourceStamp? upload)
     {
         public int Index { get; set; } = index;
         public string Path { get; } = path;
@@ -19,6 +19,9 @@ public partial class MainWindow
         public SourceStamp? Stamp { get; set; }
         public SourceImage? Image { get; set; }
         public string? Problem { get; set; }
+        public SourceStamp Capture() => upload ?? ImageFiles.Capture(Path);
+        public SourceImage Prepare() => upload == null
+            ? ImageFiles.Load(Path, 288, gallery: true) : ImageFiles.Load(upload, 288);
     }
 
     private BatchMode batchMode;
@@ -135,7 +138,8 @@ public partial class MainWindow
 
     private Pick AddPick(int index)
     {
-        var pick = new Pick(index, gallery[index]) { Order = picks.Count + 1 };
+        string path = gallery[index];
+        var pick = new Pick(index, path, browserGallery.GetValueOrDefault(path)) { Order = picks.Count + 1 };
         picks.Add(pick);
         byIndex.Add(index, pick);
         return pick;
@@ -167,7 +171,7 @@ public partial class MainWindow
             if (LookupPick(pick.Index) != pick) return;
             if (prepare)
             {
-                var image = await Task.Run(() => ImageFiles.Load(pick.Path, 288));
+                var image = await Task.Run(pick.Prepare);
                 if (LookupPick(pick.Index) != pick) { image.Dispose(); return; }
                 pick.Stamp = image.Stamp;
                 pick.Image = image with { Bytes = [] };
@@ -175,7 +179,7 @@ public partial class MainWindow
             }
             else
             {
-                pick.Stamp = await Task.Run(() => ImageFiles.Capture(pick.Path));
+                pick.Stamp = await Task.Run(pick.Capture);
                 if (LookupPick(pick.Index) == pick && tiles.TryGetValue(pick.Index, out var tile))
                     _ = DecodeTileAsync(tile, pick.Path, tile.Lifetime.Token, pick.Stamp);
             }
@@ -193,7 +197,9 @@ public partial class MainWindow
         }
     }
 
-    private async void ReselectClick(object? sender, RoutedEventArgs e)
+    private async void ReselectClick(object? sender, RoutedEventArgs e) => await ReselectAsync();
+
+    internal async Task ReselectAsync()
     {
         if (!CanReplace || scanning != null || previousSelection is not { } last) return;
         loading = true;
@@ -240,7 +246,9 @@ public partial class MainWindow
         finally { loading = false; RefreshBadges(); UpdateControls(); }
     }
 
-    private async void SelectAllClick(object? sender, RoutedEventArgs e)
+    private async void SelectAllClick(object? sender, RoutedEventArgs e) => await SelectAllAsync();
+
+    internal async Task SelectAllAsync()
     {
         if (!CanReplace || !CanSelectAll || scanning != null) return;
         Warn();
@@ -262,7 +270,7 @@ public partial class MainWindow
                     var stamps = new SourceStamp?[chunk.Length];
                     for (int i = 0; i < chunk.Length && !stop.IsCancellationRequested; i++)
                     {
-                        try { stamps[i] = ImageFiles.Capture(chunk[i].Path); }
+                        try { stamps[i] = chunk[i].Capture(); }
                         catch (ImageFileException) { }
                     }
                     return stamps;
@@ -387,7 +395,7 @@ public partial class MainWindow
             !string.IsNullOrWhiteSpace(Prompt.Text) && promptLength <= 32000;
     }
 
-    private async Task ApplyBatchAsync()
+    private async Task ApplyBatchAsync(CancellationToken session = default)
     {
         if (!CanReplace || !ApplyButton.IsEnabled || picks.Count == 0 || BatchBlocker() != null ||
             picks.Any(p => p.Stamp == null)) return;
@@ -403,7 +411,7 @@ public partial class MainWindow
         var inputs = picks.Select(p => new BatchSource(p.Stamp!, p.Locked, p.Carried)).ToArray();
         Task done;
         int first;
-        using var stop = new CancellationTokenSource();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(session);
         submitting = stop;
         var needsCheck = grouped ? picks.Where(p => p.Image == null).Select(p => p.Stamp!).ToHashSet() : null;
         loading = true;

@@ -20,6 +20,9 @@ MANUAL = ("LICENSE", "README.md", "THIRD-PARTY-NOTICES.txt", "docs/DEVELOPMENT.m
           "docs/screenshots/quick-edit.png", "docs/screenshots/themes.png",
           "docs/screenshots/queue.png", "docs/screenshots/rotation.png")
 LAUNCHER = "packaging/linux/launch.sh"
+# Sorted, LF-separated DLL names in the reviewed .NET 10 ASP.NET Core runtime.
+# An upgrade may add this complete set, never a subset or an unrelated file.
+WEB_RUNTIME = "4aaa8b9d43ce36bc841ba31d3fb42ff05be84e50787e4e58809e1f629e9ce64c"
 
 
 def plain(path, directory=False):
@@ -212,6 +215,10 @@ def install(platform, paths, fresh, package, files, revision, source, prior):
             wayland = {"app/Avalonia.Wayland.dll", "app/NWayland.dll"}
             if wayland <= files.keys() and wayland.isdisjoint(prior["files"]):
                 additions |= wayland
+            extra = files.keys() - prior["files"].keys() - additions
+            inventory = "\n".join(sorted(name.removeprefix("app/") for name in extra))
+            if all(name.startswith("app/") for name in extra) and hashlib.sha256(inventory.encode()).hexdigest() == WEB_RUNTIME:
+                additions |= extra
         require(prior["files"].keys() | additions == files.keys(), "old layout must be preserved separately")
         check_proof(platform, snapshot(old), paths, old, prior)
     require(check_existing(paths) == prior, "destination changed during build")

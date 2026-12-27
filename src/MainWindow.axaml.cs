@@ -38,10 +38,11 @@ public partial class MainWindow : Window
     private IPointer? licensePointer;
     private Point licenseStart;
 
-    public MainWindow() : this(LocalProfile.Current(), new ImageClient()) { }
+    public MainWindow() : this(LocalProfile.Current(), new ImageClient(), loopbackOnly: false) { }
 
-    internal MainWindow(LocalProfile profile, ImageClient client)
+    internal MainWindow(LocalProfile profile, ImageClient client, bool loopbackOnly = true)
     {
+        browserLoopbackOnly = loopbackOnly;
         this.profile = profile;
         this.client = client;
         queue = new EditQueue(client);
@@ -109,6 +110,7 @@ public partial class MainWindow : Window
         {
             queue.Tick();
             if (current != null) Elapsed.Text = current.Time + " elapsed";
+            if (queue.Busy) browser?.Refresh();
         };
 
         try { initialPreferences = profile.ReadPreferences(); }
@@ -173,7 +175,9 @@ public partial class MainWindow : Window
         Shell.Classes.Set("compact", compact);
         ImportCaption.IsVisible = KeyLabel.IsVisible = Bounds.Width >= (caption ? 850 : 710);
         ImportIcon.Margin = KeyIconView.Margin = new Thickness(0, 0, ImportCaption.IsVisible ? 8 : 0, 0);
-        Destination.Width = Math.Clamp(Bounds.Width - 620, 68, 360);
+        SaveCaption.IsVisible = OpenCaption.IsVisible = !narrow;
+        OpenFolderIcon.Margin = new Thickness(0, 0, narrow ? 0 : 8, 0);
+        ToolTip.SetTip(FolderButton, "Open folder");
         SourceHeading.FontSize = narrow ? 21 : compact ? 25 : 34;
         Inspector.Margin = shortWindow || compact ? new Thickness(14, 12) : new Thickness(20, 20, 20, 56);
         Properties.RowSpacing = shortWindow ? 8 : 16;
@@ -196,6 +200,7 @@ public partial class MainWindow : Window
 
     private void RefreshAppearance()
     {
+        browser?.Refresh();
         // Built-in light and dark change only the Fluent variant. Leave accent resources live.
         Shell.Classes.Set("desktop", appearance.HighContrast || appearance.Library.Current == null);
         AppearanceIcon.Data = (Geometry?)this.FindResource(appearance.IsDark ? "MoonIcon" : "SunIcon");
@@ -242,6 +247,7 @@ public partial class MainWindow : Window
     private void UpdateControls()
     {
         if (!initialized) return;
+        browser?.Refresh();
         SourceCanvas.IsEnabled = BrowseButton.IsEnabled = PasteButton.IsEnabled = ImportButton.IsEnabled = CanReplace;
         ChooseButton.IsEnabled = FolderButton.IsEnabled = KeyButton.IsEnabled = !selecting;
         KeyLabel.Text = profile.Key == null ? "Add API key" : "API key";
@@ -318,6 +324,7 @@ public partial class MainWindow : Window
 
     private void Warn(string message = "")
     {
+        browser?.Refresh();
         Notice.Text = message;
         Notice.IsVisible = message.Length > 0;
     }
@@ -427,6 +434,7 @@ public partial class MainWindow : Window
     {
         if (await new KeyWindow(profile).ShowDialog<bool>(this))
         {
+            browser?.Invalidate();
             if (current?.NeedsSave != true) Warn();
             UpdateControls();
         }
@@ -687,6 +695,7 @@ public partial class MainWindow : Window
 
     internal void SetFolder(string path)
     {
+        browser?.Invalidate();
         folder = path;
         var info = new DirectoryInfo(path);
         FolderLabel.Text = info.Parent?.Parent == null ? path : Path.Combine("…", info.Parent.Name, info.Name);
@@ -844,6 +853,7 @@ public partial class MainWindow : Window
 
     private void HandleClosed(object? sender, EventArgs e)
     {
+        _ = StopBrowserAsync();
         timer.Stop();
         CloseGallery();
         ClearSource();

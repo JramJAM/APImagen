@@ -42,6 +42,7 @@ internal sealed class EditJob(int number, string name, string[] identities, Sour
     internal Bitmap? TemporaryThumbnail { get; private set; }
     internal byte[]? UnsavedPng { get; set; }
     internal string? File { get; set; }
+    internal SourceStamp? SavedResult { get; set; }
     internal Bitmap? LargePreview { get; set; }
     internal bool WantLarge { get; set; }
     internal EditState State { get; set; }
@@ -326,6 +327,7 @@ internal sealed class EditQueue(ImageClient client) : IDisposable
         // Consume the original retry action before notifying the UI.
         retryable.Remove(failed.Number);
         failed.RetryData = null;
+        if (failed.Preview is { BrowserBytes: > 0 }) failed.SetPreview(null);
         failed.RetriedAs = job.Number;
         Track(job);
         waiting.Enqueue(new Work(job, group, data.Sources, data.Clipboard), job.Number);
@@ -388,7 +390,11 @@ internal sealed class EditQueue(ImageClient client) : IDisposable
         if (!job.IsBusy) job.FinishedAt = Environment.TickCount64;
         if (!job.IsBusy && !job.NeedsSave) Untrack(job);
         if (state == EditState.Saved) Saved++;
-        if (state == EditState.Stopped) Stopped++;
+        if (state == EditState.Stopped)
+        {
+            if (job.Preview is { BrowserBytes: > 0 }) job.SetPreview(null);
+            Stopped++;
+        }
         if (state == EditState.Failed) Failed++;
         if (state == EditState.Failed && job.RetryData != null)
         {
@@ -506,6 +512,7 @@ internal sealed class EditQueue(ImageClient client) : IDisposable
                 return new SourceStamp(ImageFiles.Save(directory, job.Name, png), digest);
             });
             job.File = stamp.Path;
+            job.SavedResult = stamp;
             job.UnsavedPng = null;
             if (!job.PreviewUnavailable) job.SetPreview(stamp);
             saving.Remove(job);

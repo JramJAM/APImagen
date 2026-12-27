@@ -27,6 +27,14 @@ QUEUE_FILES = ("queue.json", "JAM APImagen/locks.dat", "src/jobs.json",
 
 
 class ImageApprovalTests(unittest.TestCase):
+    def test_browser_resources_have_exact_names(self):
+        for name in ("src/index.html", "src/editor.css", "src/editor.js"):
+            manifest_paths(self.manifest(IMAGES | {name: "0" * 64}))
+        for name in ("src/local.html", "src/themes.css", "src/jobs.js", "src/editor.js.map",
+                     "src/session.json", "src/cache/editor.js", "src/editor.JS"):
+            with self.assertRaises(ValueError):
+                manifest_paths(self.manifest(IMAGES | {name: "0" * 64}))
+
     @staticmethod
     def manifest(images):
         return "".join(f"{digest}  {name}\n" for name, digest in sorted(images.items())).encode()
