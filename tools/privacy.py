@@ -89,6 +89,7 @@ IMAGES = {
 }
 TEXT = re.compile(
     r"(?:\.gitignore|\.gitattributes|\.githooks/(?:pre-commit|pre-push|commit-msg|privacy)"
+    r"|\.github/(?:check/action|workflows/verify)\.yml"
     r"|LICENSE|THIRD-PARTY-NOTICES\.txt|README\.md|AGENTS\.md|Directory\.Build\.props"
     r"|docs/DEVELOPMENT\.md|packaging/linux/(?:launch\.sh|runtime-files\.txt)"
     r"|(?:tools|tests)/[A-Za-z0-9_]+\.py|scripts/build-(?:linux\.sh|windows\.ps1)"

@@ -2,6 +2,11 @@
 # See AGENTS.md before adding a public file.
 *
 !/.githooks/
+!/.github/
+!/.github/check/
+!/.github/workflows/
+!/.github/check/action.yml
+!/.github/workflows/verify.yml
 !/assets/
 !/docs/
 !/docs/screenshots/
@@ -82,8 +87,10 @@
 !/tests/ThemeTests.cs
 !/tests/packages.lock.json
 !/tests/test_build.py
+!/tests/test_automation.py
 !/tests/test_portable.py
 !/tests/test_publication.py
 !/tools/build.py
+!/tools/automation.py
 !/tools/portable.py
 !/tools/privacy.py

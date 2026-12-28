@@ -1,0 +1,92 @@
+name: Verify and package
+on:
+  push:
+    branches: [main]
+    tags: ['[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '23 6 * * 2'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apimagen-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  AVALONIA_TELEMETRY_OPTOUT: '1'
+
+jobs:
+  check:
+    if: >-
+      github.repository_id == '1511033840' && github.event.repository.visibility == 'public' &&
+      github.event.repository.private == false &&
+      !(github.event_name == 'push' && github.ref_type == 'tag')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/check
+      - name: Report dependency updates
+        if: runner.os == 'Linux' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dotnet package list --project tests/APImagen.Tests.csproj --outdated --include-transitive --no-restore
+          dotnet package list --project src/APImagen.csproj --outdated --no-restore
+          python -I -B tools/automation.py updates
+
+  linux:
+    if: >-
+      github.repository_id == '1511033840' && github.event.repository.visibility == 'public' &&
+      github.event.repository.private == false &&
+      github.event_name == 'push' && github.ref_type == 'tag' && github.event.created && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    outputs:
+      checksum: ${{ steps.stage.outputs.checksum }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/check
+      - id: stage
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -I -B tools/automation.py stage
+
+  windows:
+    needs: linux
+    if: >-
+      github.repository_id == '1511033840' && github.event.repository.visibility == 'public' &&
+      github.event.repository.private == false &&
+      github.event_name == 'push' && github.ref_type == 'tag' && github.event.created && !github.event.deleted
+    runs-on: windows-2025
+    timeout-minutes: 40
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/check
+      - name: Verify both downloads and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LINUX_SHA: ${{ needs.linux.outputs.checksum }}
+        run: python -I -B tools/automation.py publish
