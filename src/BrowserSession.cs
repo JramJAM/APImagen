@@ -118,6 +118,67 @@ public partial class MainWindow
                 themeHandles.GetValueOrDefault(t.Key) ?? Guid.NewGuid().ToString("N"));
             return themeHandles;
         }
+
+        private ThemeManager? themeManager;
+        private bool blockThemeRequests;
+        public bool ThemeManagerOpen => themeManager != null;
+
+        // The paired browser can ask to show a local confirmation. It cannot
+        // provide a path, a theme record, a file name or a confirmation.
+        public void RequestThemeManager(JsonElement value)
+        {
+            if (blockThemeRequests || ThemeManagerOpen)
+                throw new BrowserConflict("Theme requests are unavailable. Check the desktop.");
+            if (value.ValueKind != JsonValueKind.Object ||
+                !value.TryGetProperty("operation", out var operation) || operation.ValueKind != JsonValueKind.String)
+                throw new InvalidDataException();
+            var action = operation.GetString() switch
+            {
+                "add" => ThemeOperation.Add,
+                "remove" => ThemeOperation.Remove,
+                "single" => ThemeOperation.Single,
+                "pair" => ThemeOperation.Pair,
+                "split" => ThemeOperation.Split,
+                "collection" => ThemeOperation.Collection,
+                _ => throw new InvalidDataException()
+            };
+            bool targeted = action is not (ThemeOperation.Add or ThemeOperation.Collection);
+            if (value.EnumerateObject().Count() != (targeted ? 2 : 1)) throw new InvalidDataException();
+            JamTheme? target = null;
+            if (targeted)
+            {
+                if (!value.TryGetProperty("handle", out var handle) || handle.ValueKind != JsonValueKind.String ||
+                    handle.GetString() is not { Length: 32 } id) throw new InvalidDataException();
+                var library = window.appearance.Library;
+                target = library.Themes.FirstOrDefault(t => themeHandles.GetValueOrDefault(t.Key) == id);
+                if (target == null || (action is ThemeOperation.Pair or ThemeOperation.Split && library.Partner(target) == null))
+                    throw new BrowserConflict("Reopen Color themes and choose an available variant.");
+            }
+
+            var dialog = new ThemeManager(window.appearance);
+            dialog.PrepareRequest(action, target, () => blockThemeRequests = true);
+            themeManager = dialog;
+            dialog.Closed += (_, _) =>
+            {
+                themeManager = null;
+                Invalidate();
+            };
+            // Return the editor state immediately. Never wait on a remote
+            // connection for the user's decision or return the dialog result.
+            _ = ShowThemeManagerAsync(dialog);
+        }
+
+        private async Task ShowThemeManagerAsync(ThemeManager dialog)
+        {
+            try { await ThemePicker.ShowModal<object?>(window, dialog, window.appearance, window.DialogScrim); }
+            catch (Exception)
+            {
+                themeManager = null;
+                Invalidate();
+                window.Warn("Could not open Add/remove themes. Try again on the desktop.");
+            }
+        }
+
         private byte[]? previous;
         private string revision = "";
 
@@ -145,6 +206,7 @@ public partial class MainWindow
             sweep.Stop();
             pending.Clear();
             themeHandles.Clear();
+            themeManager?.Close();
             previous = null;
             Server.Changed -= Changed;
             try { await Server.DisposeAsync(); }

@@ -72,6 +72,7 @@
       <a href="#images">Images</a><a href="#settings">Prompt</a><a href="#results">Results <span id="badge"></span></a>
     </nav>
     <div id="messages">
+      <div id="desktopThemes" class="row" role="status" hidden>Continue on desktop to finish managing color themes.</div>
       <div id="alert" class="row" hidden>
         <span id="error" role="alert"></span><button id="dismiss">Dismiss</button>
       </div>
@@ -213,10 +214,35 @@
       <p id="themeError" class="warning" role="alert"></p>
       <div class="row">
         <span id="themeStatus" role="status"></span>
-        <button id="manageThemes" aria-expanded="false" aria-controls="manageHint">Add/remove themes</button>
+        <button id="manageThemes" aria-haspopup="dialog">Add/remove themes</button>
         <button id="themeDone" class="primary">Done</button>
       </div>
-      <small id="manageHint" hidden>On the desktop, open Color themes and choose Add/remove themes to import, remove or export themes. Imported names stay on the desktop.</small>
+      <small id="themePending" role="status" hidden>Continue on desktop to finish managing color themes.</small>
+    </dialog>
+    <dialog id="themeManager" aria-labelledby="manageTitle" aria-describedby="manageHint">
+      <h2 id="manageTitle">Add/remove themes</h2>
+      <small id="manageHint">Choose files and confirm changes on the desktop. Imported names stay private. Selecting a variant here leaves your current colors unchanged.</small>
+      <fieldset id="themeActions" aria-label="Your themes">
+        <div class="row">
+          <button class="primary" data-operation="add" autofocus>Add themes…</button>
+          <button id="exportCollection" data-operation="collection">Export collection…</button>
+        </div>
+        <label for="themeTarget">Theme and mode</label>
+        <select id="themeTarget"></select>
+        <div class="row">
+          <button data-operation="single">Export theme…</button>
+          <button data-operation="remove">Remove…</button>
+        </div>
+        <div id="linkedActions" hidden>
+          <button data-operation="pair">Export light and dark together…</button>
+          <button data-operation="split">Export light and dark separately…</button>
+        </div>
+      </fieldset>
+      <p id="manageError" class="warning" role="alert"></p>
+      <div class="row">
+        <span id="manageStatus" role="status"></span>
+        <button id="manageClose">Close</button>
+      </div>
     </dialog>
     <dialog id="preview" aria-labelledby="previewTitle">
       <div class="row">

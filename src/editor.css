@@ -288,6 +288,14 @@ dialog .row { justify-content: flex-end; }
 #themePicker .row { justify-content: flex-start; gap: 8px 14px; }
 #themeHint, #themeStatus { flex: 1 1 12rem; }
 #themeDone { min-width: 5.25rem; }
+#themeManager { width: min(32rem, 100%); max-height: 94dvh; padding: clamp(16px, 3vw, 24px); }
+#themeManager[open], #themeActions, #linkedActions { display: grid; gap: 12px; }
+#themeActions { border: 0; padding: 0; margin: 0; min-width: 0; }
+#themeActions .row { justify-content: flex-start; }
+#themeActions .row button { flex: 1 1 10rem; }
+#themeActions label { border-top: 1px solid var(--line); padding-top: 12px; font-weight: 600; }
+#themeTarget { width: 100%; }
+#manageStatus { flex: 1 1 12rem; }
 #themeGrid {
   display: grid; gap: 14px; align-content: start;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));

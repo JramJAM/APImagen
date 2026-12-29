@@ -342,6 +342,8 @@ internal sealed class ThemePicker : Window
     }
 }
 
+internal enum ThemeOperation { Add, Remove, Single, Pair, Split, Collection }
+
 internal sealed class ThemeManager : Window
 {
     private static readonly FilePickerFileType Json = new("JAM theme JSON") { Patterns = ["*.json"] };
@@ -355,11 +357,13 @@ internal sealed class ThemeManager : Window
         TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 3
     };
     private readonly WrapPanel actions = new() { HorizontalAlignment = HorizontalAlignment.Right };
-    private bool busy;
+    private bool busy, requested;
+    internal Func<PickerOptions, Task<string?>> ChooseLocalPath { private get; set; }
 
     internal ThemeManager(Appearance appearance)
     {
         this.appearance = appearance;
+        ChooseLocalPath = PickLocalPath;
         Title = "Add/remove themes";
         Width = Height = 560;
         MinWidth = 340;
@@ -402,13 +406,18 @@ internal sealed class ThemeManager : Window
         export.Click += async (_, _) => await Export();
         close.Click += (_, _) => Close();
         Closing += (_, e) => e.Cancel = busy;
-        Loaded += (_, _) => add.Focus();
+        Loaded += (_, _) =>
+        {
+            if (requested) actions.Children[0].Focus();
+            else add.Focus();
+        };
         KeyDown += (_, e) =>
         {
             if (e.Key != Key.Escape) return;
             e.Handled = true;
             if (busy) return;
-            if (actions.IsVisible) Reset();
+            if (requested) Close();
+            else if (actions.IsVisible) Reset();
             else Close();
         };
         Populate();
@@ -450,17 +459,7 @@ internal sealed class ThemeManager : Window
                 commands.Children.Insert(0, button);
                 return button;
             }
-            Command("Remove").Click += (_, _) =>
-            {
-                var prompt = $"Remove “{theme.Name}” ({theme.Mode}) from your color themes?" +
-                    (appearance.Library.Current == theme ? " This will restore System Default." : "");
-                Ask(prompt, ("Remove", () =>
-                {
-                    string result = appearance.Remove(theme.Id);
-                    Populate();
-                    Reset(result);
-                }));
-            };
+            Command("Remove").Click += (_, _) => ConfirmRemove(theme);
             Command("Export").Click += async (_, _) =>
             {
                 if (appearance.Library.Partner(theme) is not { } partner) await Export(theme);
@@ -473,6 +472,55 @@ internal sealed class ThemeManager : Window
         }
     }
 
+    private void ConfirmRemove(JamTheme theme)
+    {
+        string prompt = $"Remove “{theme.Name}” ({theme.Mode}) from your color themes?" +
+            (appearance.Library.Current == theme ? " This will restore System Default." : "");
+        Ask(prompt, ("Remove", () =>
+        {
+            string result = appearance.Remove(theme.Id);
+            Populate();
+            Reset(result);
+        }));
+    }
+
+    // Local buttons are the only way to act on a paired browser's request.
+    // Focus Cancel first so typing into the editor cannot approve a request.
+    internal void PrepareRequest(ThemeOperation operation, JamTheme? theme, Action block)
+    {
+        requested = true;
+        Title = "Paired browser request · Add/remove themes";
+        string label = theme == null ? "" : $"“{theme.Name}” ({theme.Mode})";
+        switch (operation)
+        {
+            case ThemeOperation.Add:
+                Ask("Choose a local JSON theme or collection to add.", ("Add themes…", () => _ = Import()));
+                break;
+            case ThemeOperation.Remove:
+                ConfirmRemove(theme!);
+                break;
+            case ThemeOperation.Single:
+                Ask($"Export just {label} to a new JSON file?", ("Export theme…", () => _ = Export(theme)));
+                break;
+            case ThemeOperation.Pair:
+                Ask($"Export {label} and its linked theme to one JSON file?",
+                    ("Export light and dark together…", () => _ = Export(theme, true)));
+                break;
+            case ThemeOperation.Split:
+                Ask($"Export {label} and its linked theme to two JSON files?",
+                    ("Export light and dark separately…", () => _ = ExportSeparate(theme!)));
+                break;
+            case ThemeOperation.Collection:
+                Ask("Export the whole library, including imported themes, to a new JSON file?",
+                    ("Export collection…", () => _ = Export()));
+                break;
+        }
+        var decline = new Button { Content = "Block theme requests", Margin = new Thickness(6, 5, 0, 0) };
+        ToolTip.SetTip(decline, "Decline and block further theme management requests until the server restarts.");
+        decline.Click += (_, _) => { block(); Close(); };
+        actions.Children.Add(decline);
+    }
+
     private void Feedback(string message)
     {
         status.Text = message.ReplaceLineEndings(" ");
@@ -482,22 +530,31 @@ internal sealed class ThemeManager : Window
     private void Ask(string message, params (string Caption, Action Run)[] commands)
     {
         add.IsEnabled = export.IsEnabled = rows.IsEnabled = close.IsVisible = false;
-        Feedback(message);
+        Feedback(requested ? "Paired browser request. " + message : message);
         actions.IsVisible = true;
         var cancel = new Button { Content = "Cancel", Margin = new Thickness(0, 5, 0, 0) };
         actions.Children.Add(cancel);
-        cancel.Click += (_, _) => Reset();
+        cancel.Click += (_, _) =>
+        {
+            if (requested) Close();
+            else Reset();
+        };
         foreach (var (caption, run) in commands)
         {
             var action = new Button { Content = caption, Margin = new Thickness(6, 5, 0, 0) };
             action.Click += (_, _) => run();
             actions.Children.Add(action);
         }
-        cancel.Focus();
+        if (IsLoaded) cancel.Focus();
     }
 
     private void Reset(string? message = null)
     {
+        if (requested)
+        {
+            requested = false;
+            Title = "Add/remove themes";
+        }
         busy = actions.IsVisible = false;
         actions.Children.Clear();
         add.IsEnabled = rows.IsEnabled = close.IsVisible = close.IsEnabled = true;
@@ -518,19 +575,26 @@ internal sealed class ThemeManager : Window
         finally { Reset(result); }
     }
 
+    private async Task<string?> PickLocalPath(PickerOptions options)
+    {
+        using IStorageItem? item = options switch
+        {
+            FilePickerOpenOptions open => (await StorageProvider.OpenFilePickerAsync(open)).FirstOrDefault(),
+            FilePickerSaveOptions save => await StorageProvider.SaveFilePickerAsync(save),
+            FolderPickerOpenOptions folder => (await StorageProvider.OpenFolderPickerAsync(folder)).FirstOrDefault(),
+            _ => throw new ArgumentException(nameof(options))
+        };
+        if (item == null) return null;
+        return item.TryGetLocalPath() ?? throw new IOException();
+    }
+
     internal Task Import(string? path = null) => Run(async () =>
     {
-        if (path == null)
+        path ??= await ChooseLocalPath(new FilePickerOpenOptions
         {
-            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-            {
-                Title = "Add themes", FileTypeFilter = [Json]
-            });
-            if (files.Count == 0) return null;
-            using var file = files[0];
-            path = file.TryGetLocalPath();
-            if (path == null) return "Choose a local JSON file.";
-        }
+            Title = "Add themes", FileTypeFilter = [Json]
+        });
+        if (path == null) return null;
         Feedback("Adding themes…");
         var before = appearance.Library.Themes;
         string result = await appearance.ImportAsync(path);
@@ -542,27 +606,22 @@ internal sealed class ThemeManager : Window
     {
         string name = theme == null ? "JAM Themes" : !linked && appearance.Library.Partner(theme)?.Name == theme.Name
             ? $"{theme.Name} {theme.Mode}" : theme.Name;
-        using var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        string? path = await ChooseLocalPath(new FilePickerSaveOptions
         {
             Title = theme == null ? "Export collection" : linked ? "Export light and dark together" : "Export theme",
             SuggestedFileName = ThemeLibrary.FileName(name),
             DefaultExtension = "json", FileTypeChoices = [Json], ShowOverwritePrompt = true
         });
-        if (file == null) return null;
-        return file.TryGetLocalPath() is string path
-            ? appearance.Library.Export(path, theme?.Id, linked) : "Choose a local JSON file.";
+        return path == null ? null : appearance.Library.Export(path, theme?.Id, linked);
     });
 
     private Task ExportSeparate(JamTheme theme) => Run(async () =>
     {
-        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        string? path = await ChooseLocalPath(new FolderPickerOpenOptions
         {
             Title = "Export light and dark as two JSON files"
         });
-        if (folders.Count == 0) return null;
-        using var folder = folders[0];
-        return folder.TryGetLocalPath() is string path
-            ? appearance.Library.ExportSeparate(path, theme.Id) : "Choose a local folder.";
+        return path == null ? null : appearance.Library.ExportSeparate(path, theme.Id);
     });
 }
 

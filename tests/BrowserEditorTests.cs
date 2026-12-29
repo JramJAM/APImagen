@@ -4,6 +4,8 @@ using System.Text;
 using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 
 namespace APImagen;
 
@@ -50,7 +52,8 @@ internal static partial class Program
                 Check((int)response.StatusCode == expected && HasNoDestination(body) &&
                     !body.Contains(credential) && !body.Contains(access) && !body.Contains("folderLabel") &&
                     !body.Contains("sourceId") && !body.Contains("private-theme-marker") &&
-                    !body.Contains("pairedThemeId"), "Only safe browser fields");
+                    !body.Contains("pairedThemeId") && !body.Contains("browser-theme.json") &&
+                    !body.Contains("private-export"), "Only safe browser fields");
                 var value = JsonSerializer.Deserialize<JsonElement>(body);
                 if (value.TryGetProperty("revision", out var rev)) revision = rev.GetString();
                 return value;
@@ -111,9 +114,60 @@ internal static partial class Program
         addition["description"] = "private-theme-marker-description";
         string sample = Path.Combine(root, "browser-theme.json");
         File.WriteAllText(sample, addition.ToJsonString());
-        await editor.Appearance.ImportAsync(sample);
-        await Send("theme", light, expected: 409);
+        // A paired client can request a native prompt, never choose a local
+        // file or confirm the operation. Supply synthetic picker results only
+        // after the correct native button appears and is activated locally.
+        static Button LocalButton(ThemeManager window, string caption) => window.GetVisualDescendants()
+            .OfType<Button>().Single(b => Equals(b.Content, caption) && b.IsEffectivelyEnabled && b.IsVisible);
+        static void ClickLocal(ThemeManager window, string caption) =>
+            LocalButton(window, caption).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        async Task<ThemeManager> Request(object request)
+        {
+            var response = await Send("manageTheme", request);
+            var manager = editor.OwnedWindows.OfType<ThemeManager>().Single();
+            await Until(() => manager.IsLoaded);
+            Check(response.GetProperty("themeManagerOpen").GetBoolean() && manager.IsVisible &&
+                LocalButton(manager, "Cancel").Bounds.Width > 0, "Handoff waits for a local decision");
+            return manager;
+        }
+        async Task Finish(ThemeManager manager, string caption = "Close")
+        {
+            ClickLocal(manager, caption);
+            await Until(() => !manager.IsVisible);
+            Check(!(await Send("state")).GetProperty("themeManagerOpen").GetBoolean(), "Browser sees manager close");
+        }
+
+        string handle = cards[0].GetProperty("second").GetProperty("handle").GetString()!;
+        var requestAdd = new { operation = "add" };
+        foreach (var invalid in new object[] { new { operation = "add", path = "browser-theme.json" },
+            new { operation = "remove", handle, confirm = true }, new { operation = "delete", handle },
+            new { operation = "single", handle = "private-theme-marker-id" }, new { operation = "split" } })
+        {
+            await Send("manageTheme", invalid, expected: 400);
+            await Send("state");
+        }
+        await Send("manageTheme", new { operation = "remove", handle = new string('0', 32) }, expected: 409);
         await Send("state");
+        Check(!editor.OwnedWindows.Any(), "No native dialog for invalid or unknown targets");
+        var pending = await Request(requestAdd);
+        await Send("manageTheme", requestAdd, expected: 409);
+        Check(editor.OwnedWindows.Count == 1 && editor.Appearance.Library.Themes.Count == 26, "No stacked requests");
+        int opened = 0;
+        pending.ChooseLocalPath = options =>
+        {
+            if (options is FilePickerOpenOptions) opened++;
+            return Task.FromResult<string?>(sample);
+        };
+        ClickLocal(pending, "Add themes…");
+        await Until(() => editor.Appearance.Library.Themes.Count == 27);
+        Check(opened == 1 && new ThemeLibrary(profile.ProfileDirectory).Themes.Count == 27, "Local import persists");
+        await Finish(pending);
+        var currentRevision = revision;
+        revision = initial.GetProperty("revision").GetString();
+        await Send("manageTheme", requestAdd, expected: 409);
+        await Send("theme", light, expected: 409);
+        revision = currentRevision;
+        Check(!editor.OwnedWindows.Any(), "Reject stale management requests");
         var custom = (await Send("themes")).GetProperty("cards").EnumerateArray()
             .Single(c => c.GetProperty("second").ValueKind == JsonValueKind.Null).GetProperty("first");
         Check(custom.GetProperty("name").GetString()!.StartsWith("Custom theme ", StringComparison.Ordinal) &&
@@ -122,7 +176,54 @@ internal static partial class Program
         Check((await Send("toggleTheme", false)).GetProperty("theme").GetInt32() ==
             (custom.GetProperty("dark").GetBoolean() ? 1 : 2), "Unpaired browser theme switches to opposite manual mode");
         await Send("theme", 0);
-        Check(jobs.Count == 0 && mock.Calls == 0, "Browser theme operations never submit edits");
+        string customHandle = custom.GetProperty("handle").GetString()!;
+        await Send("manageTheme", new { operation = "pair", handle = customHandle }, expected: 409);
+        await Send("state");
+        var exports = Directory.CreateDirectory(Path.Combine(root, "private-export")).FullName;
+        foreach (var (operation, caption, count) in new[]
+        {
+            ("single", "Export theme…", 1), ("pair", "Export light and dark together…", 2),
+            ("split", "Export light and dark separately…", 2), ("collection", "Export collection…", 27)
+        })
+        {
+            var target = operation == "split" ? Directory.CreateDirectory(Path.Combine(exports, operation)).FullName
+                : Path.Combine(exports, operation + ".json");
+            pending = await Request(operation == "collection" ? new { operation } : new { operation, handle });
+            Check(!File.Exists(target) && !Directory.EnumerateFiles(Path.GetDirectoryName(target)!, operation + ".json").Any(),
+                "No write before local approval");
+            int chosenPath = 0;
+            pending.ChooseLocalPath = options =>
+            {
+                if (operation == "split" ? options is FolderPickerOpenOptions : options is FilePickerSaveOptions) chosenPath++;
+                return Task.FromResult<string?>(target);
+            };
+            ClickLocal(pending, caption);
+            await Finish(pending);
+            string[] paths = operation == "split" ? Directory.GetFiles(target, "*.json") : [target];
+            var records = paths.SelectMany(file => ThemeFile.Read(file, out _)["themes"]!.AsArray()).ToArray();
+            Check(chosenPath == 1 && paths.Length == (operation == "split" ? 2 : 1) && records.Length == count &&
+                records[0]!["pairedThemeId"] != null && (operation != "single" || records[0]!["appearance"]!.ToString() == "dark") &&
+                (operation != "pair" || records[0]!["appearance"]!.ToString() == "light"), "Correct native export");
+        }
+        var remove = new { operation = "remove", handle = customHandle };
+        pending = await Request(remove);
+        await Finish(pending, "Cancel");
+        Check(new ThemeLibrary(profile.ProfileDirectory).Themes.Count == 27, "Cancel leaves the library unchanged");
+        pending = await Request(remove);
+        ClickLocal(pending, "Remove");
+        await Finish(pending);
+        Check(new ThemeLibrary(profile.ProfileDirectory).Themes.Count == 26 &&
+            (await Send("themes")).GetProperty("cards").GetArrayLength() == 13 &&
+            File.Exists(sample), "Native removal persists, source remains and browser catalog refreshes");
+        await Send("manageTheme", remove, expected: 409);
+        await Send("state");
+        pending = await Request(requestAdd);
+        await Finish(pending, "Block theme requests");
+        await Send("manageTheme", requestAdd, expected: 409);
+        await Send("state");
+        Check(!editor.OwnedWindows.Any() && jobs.Count == 0 && mock.Calls == 0,
+            "Server-session block and no edit submissions");
+        Console.WriteLine("Passed all six paired browser theme handoffs, local decisions, privacy and persistence.");
         await Send("folder", "forbidden", expected: 409);
         await Send("state");
         await Send("key", "forbidden", expected: 409);

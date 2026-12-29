@@ -139,6 +139,7 @@ public partial class MainWindow
                 ? partner.Bundled ? $"{partner.Name} ({partner.Mode})" : $"the linked {partner.Mode} theme"
                 : null,
             theme = Array.IndexOf(ThemeIds(), appearance.Library.Selected),
+            themeManagerOpen = session.ThemeManagerOpen,
             catalog = session.Id(appearance.Library.Themes),
             palette = BrowserPalette()
         };
@@ -181,6 +182,9 @@ public partial class MainWindow
                 break;
             case "toggleTheme" when !appearance.HighContrast:
                 appearance.Toggle(value.GetBoolean());
+                break;
+            case "manageTheme":
+                session.RequestThemeManager(value);
                 break;
             case "import":
                 bool asGallery = command.GetProperty("gallery").GetBoolean();
