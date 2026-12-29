@@ -7,6 +7,9 @@ import sys
 from urllib.parse import unquote
 
 MANIFEST = "packaging/publication.sha256"
+# Only the public default collection from JAM Theme Builder (afa2c52).
+THEMES = "assets/JAM Themes.json"
+THEMES_SHA256 = "df238752347d2ee49eba945cb3367971075f4983d7bc2478371c96f78cb1cc0f"
 # Audited initial public history, including its empty root. Later commits need a full manifest.
 BASELINE = "a98f0a49f97b5c4fd6d748d5dac9d952ef8224c1"
 # This exact historical negative test contains an invented absolute drive path.
@@ -165,7 +168,10 @@ def manifest_paths(data: bytes, *, revision: str | None = None) -> dict[str, str
     for line in data.decode("ascii").splitlines():
         digest, separator, name = line.partition("  ")
         require(separator and re.fullmatch("[a-f0-9]{64}", digest), "invalid approval record")
-        require(name in images or TEXT.fullmatch(name), "unapproved publication path")
+        if name == THEMES:
+            require(digest == THEMES_SHA256, "unreviewed theme collection")
+        else:
+            require(name in images or TEXT.fullmatch(name), "unapproved publication path")
         require(name not in pins and name.lower() not in {p.lower() for p in pins}, "duplicate approval")
         pins[name] = digest
     require(images.items() <= pins.items(), "unreviewed screenshot or icon")
@@ -205,6 +211,8 @@ def snapshot(revision: str | None) -> dict[str, bytes]:
     require(MANIFEST in objects, "missing review manifest")
     approval = next(blobs([objects.pop(MANIFEST)]))
     pins = manifest_paths(approval, revision=revision)
+    if revision is None:
+        require(THEMES in pins, "missing default theme collection")
     require(pins.keys() == objects.keys(), "file list differs from the reviewed manifest")
     contents = {}
     for name, data in zip(objects, blobs(list(objects.values())), strict=True):

@@ -1,5 +1,7 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using Avalonia.Input;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -90,6 +92,7 @@ internal static partial class Program
 
     private static async Task TestThemes(string root)
     {
+        TestPaletteLibrary(Path.Combine(root, "library"));
         string directory = Path.Combine(root, "isolated");
         string folder = Path.Combine(root, "Pictures", "JAM APImagen");
         string sample = Path.Combine(Directory.CreateDirectory(root).FullName, "fixture-collection.json");
@@ -118,26 +121,26 @@ internal static partial class Program
         var second = SampleTheme("orchard", "Orchard", false, "#F9F7EE", "#FFFFFF", "#E2ECDD", "#286747", "#1C3026");
         var third = SampleTheme("iris", "Wild iris", true, "#201A2C", "#30283F", "#413554", "#D8A5FC", "#F5EAFE");
         var fourth = SampleTheme("dune", "Sandstone", false, "#FBF3E9", "#FFFFFF", "#F6E5D7", "#9B3D1F", "#462D20");
-        var faint = new JamTheme(JsonSerializer.SerializeToElement(
-            SampleTheme("faint", "Faint", true, "#121212", "#151515", "#181818", "#212121", "#282828")));
+        var faint = new JamTheme(JsonSerializer.SerializeToNode(
+            SampleTheme("faint", "Faint", true, "#121212", "#151515", "#181818", "#212121", "#282828"))!.AsObject());
         Check(Appearance.Contrast(Appearance.Readable(faint, "primaryText", faint["surface"]), faint["surface"]) >= 4.5,
             "Readable fallback for low-contrast colors");
         static string Collection(params object[] themes) =>
             JsonSerializer.Serialize(new { schemaVersion = 2, collectionVersion = "2.0.0", themes });
         File.WriteAllText(sample, JsonSerializer.Serialize(first), Encoding.UTF8);
         library.Import(sample);
-        Check(library.Themes.Count == 1 && library.Selected == "dark", "Single theme with UTF-8 BOM");
+        Check(library.Themes.Count == 27 && library.Selected == "dark", "Single theme with UTF-8 BOM");
         string collection = Collection(first, second, third, fourth);
         File.WriteAllText(sample, collection);
         library.Import(sample);
-        Check(library.Themes.Count == 4 && File.ReadAllText(sample) == collection, "Collection import skips existing IDs");
+        Check(library.Themes.Count == 30 && File.ReadAllText(sample) == collection, "Collection import skips existing IDs");
         var stale = new ThemeLibrary(directory);
         foreach (var invalid in new[] { "invalid", Collection(first, first), Collection(new { schemaVersion = 1 }),
             Collection(second).Replace("#F9F7EE", "invalid"), Collection(third).Replace("\"s1\"", "\"s9\""),
-            "{\"schemaVersion\":2,\"schemaVersion\":2}", new string('x', 2 * 1024 * 1024 + 1) })
+            "{\"schemaVersion\":2,\"schemaVersion\":2}", new string('x', ThemeFile.MaxBytes + 1) })
         {
             File.WriteAllText(sample, invalid);
-            Check(!library.Import(sample).Contains(sample) && library.Themes.Count == 4, "Invalid import stays local");
+            Check(!library.Import(sample).Contains(sample) && library.Themes.Count == 30, "Invalid import stays local");
         }
         File.Delete(sample);
         var picker = new ThemePicker(appearance)
@@ -148,27 +151,52 @@ internal static partial class Program
         var open = picker.ShowDialog(editor);
         await Settle(picker);
         Button Card(string id) => picker.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Tag, id));
-        Click(Card("harbor"));
+        Button Variant() => picker.GetVisualDescendants().OfType<Button>().First(b => b.Tag is PalettePreview);
+        var preview = (PalettePreview)Variant().Tag!;
+        var light = preview.Alternate!;
+        var dark = preview.Current;
+        Check(dark.Dark && !light.Dark && library.CreatePreviews(true).Count == 17, "Initial variants");
+        var card = Card(dark.Key);
+        var center = card.TranslatePoint(new Point(card.Bounds.Width / 2, card.Bounds.Height / 2), picker);
+        var hit = picker.InputHitTest(center!.Value) as Visual;
+        Check(hit == card || hit?.GetVisualAncestors().Contains(card) == true, "Clickable preview sample");
+        Click(Variant());
+        Check(preview.Current == light && appearance.IsDark && library.Selected == "dark" &&
+            new ThemeLibrary(directory).Selected == "dark", "Preview without applying");
+        Click(Card(light.Key));
+        Check(!appearance.IsDark && library.Current == light && Card(light.Key).Classes.Contains("chosen"),
+            "Apply displayed variant");
+        Click(Variant());
+        Check(!Card(dark.Key).Classes.Contains("chosen") && library.Current == light, "Only the exact variant is checked");
+        Click(editor.AppearanceButton);
+        Check(appearance.IsDark && library.Current == dark && new ThemeLibrary(directory).Current?.Id == dark.Id,
+            "Switch linked pair");
+        var home = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Home };
+        Card(dark.Key).RaiseEvent(home);
+        Check(home.Handled && library.Selected == "system", "Home restores System Default");
+        Card("system").RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Down });
+        Check(library.Current != null, "Arrow navigation applies a card");
+        Click(Card("theme:harbor"));
         await Settle(picker);
         Check(library.Current?.Id == "harbor" && appearance.IsDark && !appearance.UseMica, "Live theme choice");
-        Check(Card("harbor").Classes.Contains("chosen") && Card("dune").Bounds.Width > 200, "Card layout");
+        Check(Card("theme:harbor").Classes.Contains("chosen") && Card("theme:dune").Bounds.Width > 200, "Card layout");
         Check(editor.Background is ISolidColorBrush bg && bg.Color == Color.Parse("#121E2D"), "Window colors");
         Check(editor.Prompt.Background is ISolidColorBrush input && input.Color == Color.Parse("#1D3045"), "Field colors");
         Check(Equals(ToolTip.GetTip(editor.FolderLabel), folder) &&
             editor.FolderLabel.Text == Path.Combine("…", "Pictures", "JAM APImagen") &&
-            library.Themes.Select(t => t.Id).SequenceEqual(["harbor", "orchard", "iris", "dune"]),
-            "Synthetic profile and only the four sample themes before capture");
+            library.Themes.Take(26).All(t => t.Bundled) && library.Themes.Skip(26).Select(t => t.Id).SequenceEqual(["harbor", "orchard", "iris", "dune"]),
+            "Synthetic profile and only defaults and the four sample themes before capture");
         CaptureThemePicker(picker);
         Check(!stale.Select("light") && new ThemeLibrary(directory).Current?.Id == "harbor", "Protect newer changes");
-        string file = Path.Combine(directory, "appearance.dat");
+        string file = Path.Combine(directory, ThemeLibrary.Generation, "appearance.dat");
         Check(!LocalProfile.Read<JsonElement>(file).GetRawText().Contains("unused-description-marker"),
-            "Private import metadata is discarded");
+            "Import metadata stays out of preferences");
         if (OperatingSystem.IsWindows())
             Check(!Encoding.UTF8.GetString(File.ReadAllBytes(file)).Contains("Harbor"), "Theme protection");
         else Check(File.GetUnixFileMode(file) == (UnixFileMode.UserRead | UnixFileMode.UserWrite),
             "Private theme permissions");
-        Click(Card("orchard"));
-        Check(!appearance.IsDark && library.Selected == "orchard", "Light custom theme");
+        Click(Card("theme:orchard"));
+        Check(!appearance.IsDark && library.Current?.Id == "orchard", "Light custom theme");
         app.UpdateContrast(new PlatformColorValues { ThemeVariant = PlatformThemeVariant.Dark,
             ContrastPreference = ColorContrastPreference.High });
         Check(appearance.HighContrast && !editor.AppearanceButton.IsEnabled &&
@@ -182,31 +210,47 @@ internal static partial class Program
         app.UpdateContrast(new PlatformColorValues { ThemeVariant = PlatformThemeVariant.Light });
         Check(library.Selected == "system" && appearance.UseMica &&
             (app.RequestedThemeVariant == null || app.RequestedThemeVariant == ThemeVariant.Default), "System default");
-        Click(Card("iris"));
+        Click(Card("theme:iris"));
         picker.Close();
         await open;
         Click(editor.PaletteButton);
-        var manager = editor.OwnedWindows.OfType<ThemePicker>().Single();
+        var reopened = editor.OwnedWindows.OfType<ThemePicker>().Single();
+        await Settle(reopened);
+        Click(reopened.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "Add/remove themes")));
+        var manager = reopened.OwnedWindows.OfType<ThemeManager>().Single();
         await Settle(manager);
         Button ActionButton(string caption) => manager.GetVisualDescendants().OfType<Button>()
             .First(b => b.IsVisible && Equals(b.Content, caption));
-        Click(ActionButton("Add/remove themes"));
-        await Settle(manager);
-        Click(ActionButton("Remove"));
+        File.WriteAllText(sample, collection);
+        await manager.Import(sample);
+        Check(library.Themes.Count == 30, "Manager skips duplicates");
+        Button RemoveHarbor() => manager.GetVisualDescendants().OfType<Button>()
+            .Single(b => Equals(b.Content, "Remove…") && Equals(b.Tag, "harbor"));
+        Click(RemoveHarbor());
         Click(ActionButton("Cancel"));
-        Check(library.Themes.Count == 4, "Removal can be cancelled");
+        Check(library.Themes.Count == 30, "Removal can be cancelled");
+        Click(RemoveHarbor());
         Click(ActionButton("Remove"));
-        Click(ActionButton("Confirm remove"));
-        Check(library.Themes.Count == 3 && library.Current?.Id == "iris", "Keep the active theme");
-        Click(ActionButton("Back"));
-        Click(ActionButton("Done"));
+        Check(library.Themes.Count == 29 && library.Current?.Id == "iris", "Keep the active theme");
+        Click(ActionButton("Close"));
+        await Settle(reopened);
+        Click(reopened.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "Done")));
+        await Settle(editor);
+        Click(editor.AppearanceButton);
+        Check(library.Selected == "light", "Unpaired theme switches to the opposite built-in mode");
+        editor.AppearanceButton.RaiseEvent(new KeyEventArgs
+        {
+            RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter, KeyModifiers = KeyModifiers.Shift
+        });
+        Check(library.Selected == "system", "Shift activation restores System Default");
+        appearance.Select("theme:iris");
         editor.Close();
         Check(mock.Calls == 0, "Appearance does not send requests");
         using (var restored = new Appearance(directory))
         {
             Check(restored.IsDark && restored.Library.Current?.Id == "iris", "Local copy survives without original");
             restored.Remove("iris");
-            Check(restored.Library.Selected == "system" && new ThemeLibrary(directory).Themes.Count == 2,
+            Check(restored.Library.Selected == "system" && new ThemeLibrary(directory).Themes.Count == 28,
                 "Removing the current theme restores System Default");
         }
         File.WriteAllText(file, "damaged-test-profile");

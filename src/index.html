@@ -29,6 +29,12 @@
     <symbol id="unlockIcon" viewBox="0 0 24 24">
       <rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10-1m-5 9v2"/>
     </symbol>
+    <symbol id="sun" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/>
+    </symbol>
+    <symbol id="moon" viewBox="0 0 24 24">
+      <path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/>
+    </symbol>
   </svg>
 
   <main id="welcome">
@@ -51,8 +57,13 @@
         <div class="brand"><svg aria-hidden="true"><use href="#brand"/></svg>JAM APImagen</div>
         <span class="live">Connected</span>
         <div class="row">
-          <label for="theme">Theme</label>
-          <select id="theme" title="Change the desktop and browser theme"></select>
+          <button id="toggleTheme"><svg aria-hidden="true"><use href="#sun"/></svg></button>
+          <button id="theme" title="Color themes" aria-haspopup="dialog">
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M12 2a10 10 0 1 0 0 20c4 0 2-4 2-5s1-2 3-2h1c6 0 5-13-6-13Z"/>
+              <path stroke-width="3" d="M6.5 12h0M9 7.8h0M14 7h0M18 10h0"/>
+            </svg>Color themes
+          </button>
           <button id="disconnect" title="Disconnect this browser and leave the desktop running">Disconnect</button>
         </div>
       </div>
@@ -188,6 +199,25 @@
       </section>
     </main>
 
+    <dialog id="themePicker" aria-labelledby="themeTitle" aria-describedby="themeHint">
+      <div class="row">
+        <h2 id="themeTitle">Color themes</h2>
+        <small id="themeHint"></small>
+      </div>
+      <div id="themeGrid" role="group" aria-label="Color themes">
+        <button id="systemTheme" class="themeOption">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M12 18v3m-4 0h8"/></svg>
+          System Default <span>Follow desktop colors and appearance.</span>
+        </button>
+      </div>
+      <p id="themeError" class="warning" role="alert"></p>
+      <div class="row">
+        <span id="themeStatus" role="status"></span>
+        <button id="manageThemes" aria-expanded="false" aria-controls="manageHint">Add/remove themes</button>
+        <button id="themeDone" class="primary">Done</button>
+      </div>
+      <small id="manageHint" hidden>On the desktop, open Color themes and choose Add/remove themes to import, remove or export themes. Imported names stay on the desktop.</small>
+    </dialog>
     <dialog id="preview" aria-labelledby="previewTitle">
       <div class="row">
         <h3 id="previewTitle"></h3>
@@ -205,6 +235,44 @@
     <div id="drop" hidden>Drop images or a folder to import</div>
   </template>
   <div id="session"></div>
+  <template id="themeCard">
+    <div class="themeCard">
+      <button class="themeOption">
+        <span class="sample" aria-hidden="true">
+          <svg viewBox="0 0 288 116">
+            <rect width="288" height="116" fill="var(--appBackground)"/>
+            <text x="9" y="17" font-size="12">Live preview</text>
+            <rect x="224" y="5" width="57" height="16" rx="8" fill="var(--selectedBackground)"/>
+            <text x="235" y="16" fill="var(--selectedForeground)">Normal</text>
+            <rect x="6" y="26" width="276" height="84" rx="5" fill="var(--surface)"/>
+            <rect x="6" y="26" width="64" height="84" rx="4" fill="var(--navigationBackground)"/>
+            <g fill="var(--navigationText)">
+              <text x="14" y="43" font-size="11">Gallery</text><text x="14" y="61">Library</text>
+              <text x="14" y="98">Favorites</text>
+            </g>
+            <rect x="10" y="66" width="55" height="17" rx="4" fill="var(--selectedBackground)"/>
+            <text x="14" y="78" fill="var(--selectedForeground)">Albums</text>
+            <text x="75" y="43" font-size="11">Edit album</text>
+            <g transform="translate(75 49)">
+              <rect width="103" height="54" fill="var(--s2)"/><circle cx="75" cy="16" r="10" fill="var(--s1)"/>
+              <path d="M0 40 29 10 52 30 69 21 103 47V54H0Z" fill="var(--s3)"/>
+              <path d="M0 35 37 47 80 30 103 42V54H0Z" fill="var(--s4)"/>
+              <path d="M0 46 18 41 65 51 103 44V54H0Z" fill="var(--s5)"/>
+            </g>
+            <text x="185" y="59" fill="var(--secondaryText)">Album name</text>
+            <rect x="185" y="64" width="90" height="17" rx="4" fill="var(--inputBackground)"/>
+            <text x="190" y="76" fill="var(--inputText)">Weekend away</text>
+            <rect x="229" y="86" width="46" height="17" rx="4" fill="var(--primaryAction)"/>
+            <text x="239" y="98" fill="var(--onPrimaryAction)">Save</text>
+          </svg>
+          <span class="swatches"><i></i><i></i><i></i><i></i><i></i></span>
+        </span>
+        <strong></strong><span class="themeDescription"></span>
+      </button>
+      <button class="variant"><svg aria-hidden="true"><use href="#sun"/></svg><span></span></button>
+      <span class="modeBadge"></span>
+    </div>
+  </template>
   <template id="tile">
     <div class="tile">
       <button class="pick">

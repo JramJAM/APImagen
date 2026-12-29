@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 from privacy import (BATCH_IMAGES, BATCH_REVISION, FIRST_MANUAL_IMAGES, FIRST_MANUAL_REVISIONS,
                      IMAGES, LEGACY_IMAGES, LEGACY_REVISIONS,
                      QUEUE_IMAGES, QUEUE_REVISION, QUICK_EDIT_IMAGES, QUICK_EDIT_REVISION,
-                     ROTATION_IMAGES, ROTATION_REVISION, approved_images, manifest_paths)
+                     ROTATION_IMAGES, ROTATION_REVISION, THEMES, THEMES_SHA256, approved_images, manifest_paths)
 
 MANIFEST = "packaging/publication.sha256"
 PRIVATE_NAME = "synthetic-private-filename"
@@ -27,6 +27,25 @@ QUEUE_FILES = ("queue.json", "JAM APImagen/locks.dat", "src/jobs.json",
 
 
 class ImageApprovalTests(unittest.TestCase):
+    def test_default_themes_are_pinned_separately_from_user_collections(self):
+        data = (ROOT / THEMES).read_bytes()
+        self.assertEqual(hashlib.sha256(data).hexdigest(), THEMES_SHA256)
+        collection = json.loads(data)
+        self.assertEqual(collection["Source"], "https://github.com/JramJAM")
+        themes = {item["id"]: item for item in collection["themes"]}
+        self.assertEqual(len(themes), 26)
+        self.assertEqual(len(collection["themes"]), len(themes))
+        for theme in themes.values():
+            other = themes[theme["pairedThemeId"]]
+            self.assertEqual(other["pairedThemeId"], theme["id"])
+            self.assertEqual({theme["appearance"], other["appearance"]}, {"light", "dark"})
+        manifest_paths(self.manifest(IMAGES | {THEMES: THEMES_SHA256}))
+        for name, digest in ((THEMES, hashlib.sha256(PRIVATE_DATA).hexdigest()),
+                             ("assets/JAM themes.json", THEMES_SHA256),
+                             ("assets/themes.json", THEMES_SHA256)):
+            with self.assertRaises(ValueError):
+                manifest_paths(self.manifest(IMAGES | {name: digest}))
+
     def test_browser_resources_have_exact_names(self):
         for name in ("src/index.html", "src/editor.css", "src/editor.js"):
             manifest_paths(self.manifest(IMAGES | {name: "0" * 64}))
@@ -160,7 +179,7 @@ class PublicationTests(unittest.TestCase):
     def test_guard_blocks_force_added_theme_files_even_with_a_manifest_entry(self):
         original = (self.repo / MANIFEST).read_bytes()
         for name in ("appearance.dat", "JAM APImagen/appearance.dat", f"{PRIVATE_NAME}.json",
-                     "assets/themes.json", "src/theme.json", "docs/screenshots/themes.json"):
+                     "assets/themes.json", "src/theme.json", "docs/screenshots/themes.json", THEMES):
             with self.subTest(name=name):
                 data = (bytes(range(256)) if name.endswith(".dat") else
                         json.dumps({"name": PRIVATE_NAME, "version": 2}).encode())

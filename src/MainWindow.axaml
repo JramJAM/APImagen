@@ -201,7 +201,7 @@
             <PathIcon x:Name="AppearanceIcon" Data="{StaticResource MoonIcon}" Margin="0" />
           </Button>
           <Button chrome:WindowDecorationProperties.ElementRole="User" x:Name="PaletteButton" Grid.Column="8" Classes="plain" Click="PaletteClick" VerticalAlignment="Center"
-                  ToolTip.Tip="Color themes and System Default" AutomationProperties.Name="Color themes">
+                  ToolTip.Tip="Color themes" AutomationProperties.Name="Color themes">
             <PathIcon Data="{StaticResource PaletteIcon}" Margin="0" />
           </Button>
           <Button chrome:WindowDecorationProperties.ElementRole="User" x:Name="KeyButton" Grid.Column="9" Classes="plain" Click="KeyClick" VerticalAlignment="Center"
@@ -550,5 +550,6 @@
     <Border x:Name="LicenseTarget" HorizontalAlignment="Left" VerticalAlignment="Top"
             Width="8" Height="8" UseLayoutRounding="False" Background="Transparent" chrome:WindowDecorationProperties.ElementRole="User"
             Focusable="False" IsHitTestVisible="True" ZIndex="1" />
+    <Border x:Name="DialogScrim" IsHitTestVisible="False" ZIndex="2" />
   </Panel>
 </Window>

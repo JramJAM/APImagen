@@ -109,6 +109,15 @@ public partial class MainWindow
         private readonly ConditionalWeakTable<object, Handle> handles = new();
         private sealed class Handle { public string Id { get; } = Guid.NewGuid().ToString("N"); }
         public string Id(object image) => handles.GetOrCreateValue(image).Id;
+        // Preserve a browser's preview when another theme is removed and all
+        // indices change. Handles are opaque, session-only and never authorize selection.
+        private Dictionary<string, string> themeHandles = [];
+        public IReadOnlyDictionary<string, string> ThemeHandles(IReadOnlyList<JamTheme> themes)
+        {
+            themeHandles = themes.ToDictionary(t => t.Key, t =>
+                themeHandles.GetValueOrDefault(t.Key) ?? Guid.NewGuid().ToString("N"));
+            return themeHandles;
+        }
         private byte[]? previous;
         private string revision = "";
 
@@ -135,6 +144,7 @@ public partial class MainWindow
         {
             sweep.Stop();
             pending.Clear();
+            themeHandles.Clear();
             previous = null;
             Server.Changed -= Changed;
             try { await Server.DisposeAsync(); }
@@ -198,6 +208,7 @@ public partial class MainWindow
                     CheckActive(token);
                     if (action == "state" && command.TryGetProperty("since", out var since) && since.GetString() == Version)
                         return (object)new { unchanged = true };
+                    if (action == "themes") return window.BrowserThemes(this);
                     if (action == "discard")
                     {
                         foreach (var id in UploadIds(command)) pending.Remove(id);

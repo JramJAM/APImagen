@@ -23,6 +23,9 @@ internal static class Program
                 var editor = new MainWindow(profile, client);
                 using var license = typeof(Program).Assembly.GetManifestResourceStream("APImagen.License");
                 bool ready = editor.AppearanceIcon.Data != null && editor.PaletteButton.Content != null &&
+                    editor.Appearance.Library is { Warning: null, Themes.Count: 26 } library &&
+                    library.CreatePreviews(false) is { Count: 13 } cards &&
+                    cards.All(card => !card.Current.Dark && card.Alternate?.Dark == true) &&
                     editor.BrowserServer == null && Equals(editor.ServerButton.Content, "Start Server") &&
                     new[] { "index.html", "editor.css", "editor.js" }.All(name =>
                         typeof(Program).Assembly.GetManifestResourceInfo("APImagen." + name) != null) &&
@@ -36,7 +39,7 @@ internal static class Program
                 editor.Close();
                 return ready ? 0 : 1;
             }
-            finally { scratch.Delete(); }
+            finally { scratch.Delete(recursive: true); }
         }
         catch (Exception) { return 1; }
     }

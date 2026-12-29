@@ -1,27 +1,29 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 
 namespace APImagen;
 
 internal sealed class ThemePicker : Window
 {
     private readonly Appearance appearance;
-    private readonly TextBlock heading = new() { FontSize = 23, FontWeight = FontWeight.SemiBold };
-    private readonly TextBlock hint = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock hint = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock warning = new() { TextWrapping = TextWrapping.Wrap, MaxLines = 2 };
     private readonly TextBlock status = new() { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
-    private readonly StackPanel body = new() { Spacing = 10 };
-    private readonly UniformGrid cards = new() { Columns = 2, ColumnSpacing = 10, RowSpacing = 10 };
-    private readonly ScrollViewer viewport = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-    private readonly Button manage = new();
-    private readonly Button done = new() { Classes = { "accent" }, MinWidth = 80, HorizontalContentAlignment = HorizontalAlignment.Center };
-    private readonly List<(Button Button, PathIcon Check, Control? Preview)> choices = [];
-    private bool managing;
+    private readonly Border scrim = new() { IsHitTestVisible = false };
+    private readonly Grid grid = new() { ColumnSpacing = 14, RowSpacing = 14, Margin = new Thickness(3, 3, 15, 3) };
+    private readonly List<Card> cards = [];
+    private IReadOnlyList<JamTheme>? catalog;
+    private bool compact;
+    private int columns = 1;
 
     public ThemePicker(Appearance appearance)
     {
@@ -29,241 +31,600 @@ internal sealed class ThemePicker : Window
         Title = "Color themes  ·  JAM APImagen";
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
-        Width = 720;
-        Height = appearance.Library.Themes.Count == 0 ? 312 : 584;
-        MinWidth = 360;
-        MinHeight = 290;
+        MinWidth = 330;
+        MinHeight = 310;
         if (Screens.Primary is { } monitor)
+        {
+            MaxWidth = Math.Max(MinWidth, monitor.WorkingArea.Width / monitor.Scaling - 20);
             MaxHeight = Math.Max(MinHeight, monitor.WorkingArea.Height / monitor.Scaling - 60);
-
-        var layout = new DockPanel { Margin = new Thickness(22) };
-        var header = new StackPanel { Children = { heading, hint }, Spacing = 5, Margin = new Thickness(0, 0, 0, 16) };
-        var footer = new DockPanel { Margin = new Thickness(0, 16, 0, 0) };
-        DockPanel.SetDock(done, Dock.Right);
-        DockPanel.SetDock(manage, Dock.Right);
-        footer.Children.Add(done);
-        footer.Children.Add(manage);
-        footer.Children.Add(status);
-        manage.Margin = new Thickness(8, 0);
+        }
+        SetSize(appearance.Library.Themes.Count == 0);
+        var heading = new TextBlock
+        {
+            Text = "Color themes", FontSize = 23, FontWeight = FontWeight.Bold, Margin = new Thickness(0, 0, 16, 0)
+        };
+        var header = new StackPanel
+        {
+            Children = { new WrapPanel { Children = { heading, hint } }, warning },
+            Margin = new Thickness(0, 0, 0, 12)
+        };
+        var manage = new Button { Content = "Add/remove themes", TabIndex = int.MaxValue - 1 };
+        var done = new Button
+        {
+            Content = "Done", Classes = { "accent" }, MinWidth = 78,
+            HorizontalContentAlignment = HorizontalAlignment.Center, TabIndex = int.MaxValue
+        };
+        var actions = new WrapPanel
+        {
+            Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
+            Children = { manage, done }
+        };
+        done.Margin = new Thickness(8, 0, 0, 0);
+        var footer = new DockPanel { Children = { actions, status }, Margin = new Thickness(0, 10, 0, 0) };
+        var viewport = new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, Content = grid
+        };
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+        AutomationProperties.SetLiveSetting(warning, AutomationLiveSetting.Polite);
+        AutomationProperties.SetName(grid, "Color themes");
         DockPanel.SetDock(header, Dock.Top);
         DockPanel.SetDock(footer, Dock.Bottom);
-        layout.Children.Add(header);
-        layout.Children.Add(footer);
-        layout.Children.Add(viewport);
-        viewport.Content = body;
-        viewport.SizeChanged += (_, e) => cards.Columns = e.NewSize.Width < 570 ? 1 : 2;
-        Content = layout;
+        var layout = new DockPanel { Margin = new Thickness(20, 15), Children = { header, footer, viewport } };
+        Content = new Panel { Children = { layout, scrim } };
+        viewport.SizeChanged += (_, e) =>
+        {
+            DockPanel.SetDock(actions, e.NewSize.Width < 470 ? Dock.Bottom : Dock.Right);
+            int count = Math.Clamp((int)(e.NewSize.Width / Math.Max(300, 20 * FontSize)), 1, 3);
+            if (count == columns) return;
+            columns = count;
+            ArrangeCards();
+        };
         manage.Click += async (_, _) =>
         {
-            if (managing) await ImportAsync();
-            else Populate(true);
+            await ShowModal<object?>(this, new ThemeManager(appearance), appearance, scrim);
+            if (IsVisible) manage.Focus();
         };
-        done.Click += (_, _) => Finish();
-        KeyDown += (_, e) =>
-        {
-            if (e.Key != Key.Escape) return;
-            e.Handled = true;
-            Finish();
-        };
+        done.Click += (_, _) => Close();
+        AddHandler(KeyDownEvent, Navigate, RoutingStrategies.Tunnel);
         appearance.Changed += Refresh;
         Closed += (_, _) => appearance.Changed -= Refresh;
-        Populate(false);
-        Loaded += (_, _) => FocusChoice();
-    }
-
-    private void Finish()
-    {
-        if (!managing) Close();
-        else
-        {
-            Populate(false);
-            FocusChoice();
-        }
-    }
-
-    private void FocusChoice()
-    {
-        if (choices.Count == 0) return;
-        var selected = choices.Find(c => c.Button.Classes.Contains("chosen")).Button ?? choices[0].Button;
-        selected.Focus();
-        selected.BringIntoView();
-    }
-
-    private void Populate(bool manager)
-    {
-        managing = manager;
-        body.Children.Clear();
-        cards.Children.Clear();
-        choices.Clear();
-        heading.Text = manager ? "Add/remove themes" : "Color themes";
-        manage.Content = manager ? "Add themes…" : "Add/remove themes";
-        done.Content = manager ? "Back" : "Done";
-        var themes = appearance.Library.Themes;
-        if (manager)
-        {
-            if (themes.Count == 0) body.Children.Add(new TextBlock { Text = "No custom themes yet." });
-            foreach (var theme in themes) body.Children.Add(RemovalRow(theme));
-        }
-        else
-        {
-            body.Children.Add(Choice(null));
-            foreach (var theme in themes) cards.Children.Add(Choice(theme));
-            if (themes.Count > 0) body.Children.Add(cards);
-        }
-        viewport.Offset = default;
         Refresh();
+        Loaded += (_, _) => (cards.Find(c => c.Apply.Classes.Contains("chosen")) ?? cards[0]).Focus();
+    }
+
+    internal static async Task<T> ShowModal<T>(Window owner, Window dialog, Appearance appearance, Border scrim)
+    {
+        void Dim()
+        {
+            var theme = appearance.HighContrast ? null : appearance.Library.Current;
+            scrim.Background = theme == null ? null : new SolidColorBrush(theme["modalScrim"], theme.ScrimOpacity);
+        }
+        Dim();
+        appearance.Changed += Dim;
+        try { return await dialog.ShowDialog<T>(owner); }
+        finally
+        {
+            appearance.Changed -= Dim;
+            scrim.Background = null;
+        }
+    }
+
+    private void SetSize(bool empty)
+    {
+        compact = empty;
+        Width = Math.Min(MaxWidth, empty ? 640 : 1056);
+        Height = Math.Min(MaxHeight, empty ? 310 : 730);
     }
 
     private void Refresh()
     {
         var library = appearance.Library;
-        string current = library.Current?.Name ?? library.Selected switch
+        if (catalog != library.Themes)
         {
-            "dark" => "Dark", "light" => "Light", _ => "System Default"
-        };
-        status.Text = current + " selected";
+            catalog = library.Themes;
+            if (compact && catalog.Count > 0) SetSize(false);
+            var previews = library.CreatePreviews(appearance.IsDark, cards.Select(c => c.Preview));
+            cards.Clear();
+            grid.Children.Clear();
+            Add(null);
+            foreach (var preview in previews) Add(preview);
+            ArrangeCards();
+        }
+        bool renamed = false;
+        foreach (var card in cards)
+        {
+            if (card.Preview?.FollowMode(appearance.IsDark) == true)
+            {
+                renamed |= card.Preview.ChangesName;
+                card.Render();
+            }
+            card.Mark(appearance);
+        }
+        if (renamed) Sort();
+        status.Text = library.SelectionLabel + " selected.";
         ToolTip.SetTip(status, status.Text);
-        hint.Text = appearance.Warning ?? (managing
-            ? "Add a JAM version 2 JSON theme or collection. Removing a copy leaves the original file alone."
-            : appearance.HighContrast ? "High contrast is active. Your choice will appear when it ends."
-            : library.Themes.Count == 0 ? "Use Add/remove themes to import a JAM theme or collection."
-            : "Choose a preview to apply and save its colors immediately.");
-        foreach (var (button, check, sample) in choices)
+        warning.Text = appearance.Warning;
+        warning.IsVisible = !string.IsNullOrEmpty(warning.Text);
+        hint.Text = appearance.HighContrast ? "High contrast is active. Your choice will apply when it ends."
+            : catalog.Count == 0 ? "Use Add/remove themes to import a JSON theme or collection."
+            : cards.Any(c => c.Variant != null) ? "Use the sun or moon to preview. Select a card to apply it."
+            : "Choose a theme to apply it immediately.";
+    }
+
+    private void Add(PalettePreview? preview)
+    {
+        var card = new Card(preview);
+        card.Apply.Click += (_, _) => Choose(card);
+        if (card.Variant != null) card.Variant.Click += (_, _) =>
         {
-            bool selected = Equals(button.Tag, library.Selected);
+            preview!.Toggle();
+            card.Render();
+            card.Mark(appearance);
+            if (preview.ChangesName) Sort();
+            card.Root.BringIntoView();
+        };
+        cards.Add(card);
+        grid.Children.Add(card.Root);
+    }
+
+    private void Sort()
+    {
+        cards.Sort((a, b) => PalettePreview.Compare(a.Preview, b.Preview));
+        ArrangeCards();
+    }
+
+    private void ArrangeCards()
+    {
+        // Keep the same buttons mounted when a renamed partner changes position.
+        grid.ColumnDefinitions.Clear();
+        grid.RowDefinitions.Clear();
+        for (int i = 0; i < columns; i++) grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+        grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        Grid.SetColumnSpan(cards[0].Root, columns);
+        for (int i = 1; i < cards.Count; i++)
+        {
+            var card = cards[i];
+            int column = (i - 1) % columns;
+            if (column == 0) grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            Grid.SetColumn(card.Root, column);
+            Grid.SetRow(card.Root, 1 + (i - 1) / columns);
+            card.Apply.TabIndex = 2 * i;
+            if (card.Variant != null) card.Variant.TabIndex = 2 * i + 1;
+        }
+        if (cards.Find(c => c.Root.IsKeyboardFocusWithin) is { } focus)
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (focus.Root.IsKeyboardFocusWithin) focus.Root.BringIntoView();
+            }, DispatcherPriority.Loaded);
+    }
+
+    private void Choose(Card card)
+    {
+        appearance.Select(card.Preview?.Current.Key ?? "system");
+        card.Focus();
+    }
+
+    private void Navigate(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape) { e.Handled = true; Close(); return; }
+        int i = cards.FindIndex(c => c.Apply == e.Source);
+        if (i < 0) return;
+        int last = cards.Count - 1;
+        int next = e.Key switch
+        {
+            Key.Home => 0,
+            Key.End => last,
+            Key.Left => i - 1,
+            Key.Right => i + 1,
+            Key.Up => Math.Max(0, i - columns),
+            Key.Down when i == 0 => 1,
+            Key.Down when (i - 1) / columns < (last - 1) / columns => Math.Min(last, i + columns),
+            Key.Down => i,
+            Key.Enter => i,
+            _ => int.MinValue
+        };
+        if (next == int.MinValue) return;
+        e.Handled = true;
+        if (next >= 0 && next <= last) Choose(cards[next]);
+    }
+
+    private sealed class Card
+    {
+        internal readonly Grid Root = new();
+        internal readonly Button Apply = new() { Classes = { "preview" } };
+        internal readonly PalettePreview? Preview;
+        internal readonly Button? Variant;
+        private readonly TextBlock name = new()
+        {
+            FontSize = 15, FontWeight = FontWeight.Bold, TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        private readonly TextBlock detail = new() { FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis };
+        private readonly PathIcon check = Icon("CheckIcon");
+        private readonly Border sample = new();
+        private readonly TextBlock mode = new() { FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
+        private readonly PathIcon symbol = Icon("SunIcon");
+        private static PathIcon Icon(string key) => new()
+        {
+            Data = (Geometry)Application.Current!.Resources[key]!, Margin = default
+        };
+
+        internal Card(PalettePreview? preview)
+        {
+            Preview = preview;
+            // Only the small variant button intercepts clicks on the apply surface.
+            Root.Children.Add(Apply);
+            var layout = new Grid
+            {
+                Margin = new Thickness(12), RowDefinitions = new RowDefinitions("Auto,Auto,Auto"),
+                ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 8
+            };
+            // A transparent gap between siblings must still hit Apply.
+            Root.Children.Add(layout);
+            void Place(Control child, int row, int column = 0, int span = 1)
+            {
+                child.IsHitTestVisible = child == Variant;
+                Grid.SetRow(child, row);
+                Grid.SetColumn(child, column);
+                Grid.SetColumnSpan(child, span);
+                layout.Children.Add(child);
+            }
+            if (preview == null)
+            {
+                var display = new PathIcon
+                {
+                    Data = Geometry.Parse("M0,0 H20 V14 H11 V17 H16 V19 H4 V17 H9 V14 H0 Z M2,2 V12 H18 V2 Z"),
+                    Width = 19, Height = 19, Margin = new Thickness(4, 0, 12, 0)
+                };
+                detail.TextWrapping = TextWrapping.Wrap;
+                detail.Margin = new Thickness(8, 0, 0, 0);
+                detail.VerticalAlignment = VerticalAlignment.Center;
+                Place(new WrapPanel { Children = { display, name, detail } }, 1, 0, 2);
+            }
+            else
+            {
+                Place(sample, 0, 0, 3);
+                Place(name, 1);
+                if (preview.Alternate != null)
+                {
+                    Variant = new Button
+                    {
+                        Classes = { "variant" }, Tag = preview, Padding = new Thickness(8, 2), MinHeight = 28,
+                        Content = new StackPanel
+                        {
+                            Orientation = Orientation.Horizontal, Spacing = 5, Children = { symbol, mode }
+                        }
+                    };
+                    Place(Variant, 1, 1);
+                }
+                else Place(new Border { Classes = { "panel" }, Padding = new Thickness(6, 2), Child = mode }, 1, 1);
+                detail.Margin = new Thickness(0, 4, 0, 0);
+                Place(detail, 2, 0, 3);
+            }
+            Place(check, 1, 2);
+            Render();
+        }
+
+        internal void Render()
+        {
+            var theme = Preview?.Current;
+            Apply.Tag = theme?.Key ?? "system";
+            name.Text = theme?.Name.ReplaceLineEndings(" ") ?? "System Default";
+            detail.Text = theme?.Description.ReplaceLineEndings(" ") ?? "Follow desktop colors and appearance.";
+            detail.IsVisible = detail.Text.Length != 0;
+            string label = theme == null ? name.Text : $"{name.Text}, {theme.Mode}";
+            AutomationProperties.SetName(Apply, label);
+            ToolTip.SetTip(Apply, detail.IsVisible ? $"{label}\n{detail.Text}" : label);
+            if (theme == null) return;
+            mode.Text = theme.Mode;
+            sample.Child = AlbumSample.Create(theme);
+            if (Variant == null) return;
+            symbol.Data = (Geometry)Application.Current!.Resources[theme.Dark ? "MoonIcon" : "SunIcon"]!;
+            ToolTip.SetTip(Variant, Preview!.ToggleHelp);
+            AutomationProperties.SetName(Variant, Preview.ToggleHelp);
+        }
+
+        internal void Mark(Appearance appearance)
+        {
+            bool selected = Equals(Apply.Tag, appearance.Library.Selected);
             check.IsVisible = selected;
-            button.Classes.Set("chosen", selected);
-            AutomationProperties.SetHelpText(button, selected ? "Selected" : "Apply this theme");
-            if (sample != null) sample.IsVisible = !appearance.HighContrast;
+            Apply.Classes.Set("chosen", selected);
+            AutomationProperties.SetHelpText(Apply, (selected ? "Selected. " : "Apply this theme. ") + detail.Text);
+            sample.IsVisible = !appearance.HighContrast;
+        }
+
+        internal void Focus()
+        {
+            Apply.Focus();
+            Root.BringIntoView();
+        }
+    }
+}
+
+internal sealed class ThemeManager : Window
+{
+    private static readonly FilePickerFileType Json = new("JAM theme JSON") { Patterns = ["*.json"] };
+    private readonly Appearance appearance;
+    private readonly Button add = new() { Content = "Add themes…", Classes = { "accent" } };
+    private readonly Button export = new() { Content = "Export collection…", Margin = new Thickness(8, 0, 0, 0) };
+    private readonly Button close = new() { Content = "Close", HorizontalAlignment = HorizontalAlignment.Right, TabIndex = 3 };
+    private readonly StackPanel rows = new() { Spacing = 6, Margin = new Thickness(0, 0, 16, 0) };
+    private readonly TextBlock status = new()
+    {
+        TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 3
+    };
+    private readonly WrapPanel actions = new() { HorizontalAlignment = HorizontalAlignment.Right };
+    private bool busy;
+
+    internal ThemeManager(Appearance appearance)
+    {
+        this.appearance = appearance;
+        Title = "Add/remove themes";
+        Width = Height = 560;
+        MinWidth = 340;
+        MinHeight = 405;
+        if (Screens.Primary is { } monitor)
+        {
+            Width = Math.Clamp(Width, MinWidth, Math.Max(MinWidth, monitor.WorkingArea.Width / monitor.Scaling - 20));
+            Height = Math.Clamp(Height, MinHeight, Math.Max(MinHeight, monitor.WorkingArea.Height / monitor.Scaling - 60));
+        }
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        ShowInTaskbar = false;
+        var heading = new StackPanel
+        {
+            Spacing = 8, Margin = new Thickness(0, 0, 0, 12),
+            Children =
+            {
+                new TextBlock { Text = "Your themes", FontSize = 22, FontWeight = FontWeight.SemiBold },
+                new TextBlock
+                {
+                    Text = "Add a JSON theme or collection. APImagen skips existing IDs and leaves the original file unchanged.",
+                    TextWrapping = TextWrapping.Wrap
+                },
+                new WrapPanel { Children = { add, export } }
+            }
+        };
+        var footer = new StackPanel
+        {
+            Spacing = 8, Margin = new Thickness(0, 8, 0, 0), Children = { status, actions, close }
+        };
+        DockPanel.SetDock(heading, Dock.Top);
+        DockPanel.SetDock(footer, Dock.Bottom);
+        var viewport = new ScrollViewer
+        {
+            Content = rows, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false
+        };
+        Content = new DockPanel { Margin = new Thickness(20), Children = { heading, footer, viewport } };
+        AutomationProperties.SetName(viewport, "Imported themes");
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+        add.Click += async (_, _) => await Import();
+        export.Click += async (_, _) => await Export();
+        close.Click += (_, _) => Close();
+        Closing += (_, e) => e.Cancel = busy;
+        Loaded += (_, _) => add.Focus();
+        KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape) return;
+            e.Handled = true;
+            if (busy) return;
+            if (actions.IsVisible) Reset();
+            else Close();
+        };
+        Populate();
+        Reset(appearance.Warning);
+    }
+
+    private void Populate()
+    {
+        rows.Children.Clear();
+        foreach (var theme in appearance.Library.Themes)
+        {
+            var labels = new StackPanel
+            {
+                VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Text = theme.Name.ReplaceLineEndings(" "), TextTrimming = TextTrimming.CharacterEllipsis,
+                        FontWeight = FontWeight.SemiBold
+                    },
+                    new TextBlock { Classes = { "secondary" }, Text = $"{theme.Mode} · {theme.Id.ReplaceLineEndings(" ")}" }
+                }
+            };
+            string identity = $"{theme.Name}, {theme.Mode} ({theme.Id})";
+            ToolTip.SetTip(labels, identity);
+            var commands = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
+            var row = new DockPanel { Children = { commands, labels } };
+            row.SizeChanged += (_, e) =>
+                DockPanel.SetDock(commands, e.NewSize.Width < 375 ? Dock.Bottom : Dock.Right);
+            Button Command(string name)
+            {
+                var button = new Button
+                {
+                    Content = name + "…", Tag = theme.Id, VerticalAlignment = VerticalAlignment.Center,
+                    Padding = new Thickness(8, 5), Margin = new Thickness(6, 0, 0, 0), TabIndex = 1
+                };
+                AutomationProperties.SetName(button, $"{name} {identity}");
+                commands.Children.Insert(0, button);
+                return button;
+            }
+            Command("Remove").Click += (_, _) =>
+            {
+                var prompt = $"Remove “{theme.Name}” ({theme.Mode}) from your color themes?" +
+                    (appearance.Library.Current == theme ? " This will restore System Default." : "");
+                Ask(prompt, ("Remove", () =>
+                {
+                    string result = appearance.Remove(theme.Id);
+                    Populate();
+                    Reset(result);
+                }));
+            };
+            Command("Export").Click += async (_, _) =>
+            {
+                if (appearance.Library.Partner(theme) is not { } partner) await Export(theme);
+                else Ask($"Export {theme.Name} ({theme.Mode}) alone or with {partner.Name} ({partner.Mode})?",
+                    ("Export theme…", () => _ = Export(theme)),
+                    ("Export light and dark together…", () => _ = Export(theme, true)),
+                    ("Export light and dark separately…", () => _ = ExportSeparate(theme)));
+            };
+            rows.Children.Add(new Border { Classes = { "panel" }, Padding = new Thickness(10), Child = row });
         }
     }
 
-    private async Task ImportAsync()
+    private void Feedback(string message)
     {
-        manage.IsEnabled = false;
-        try
+        status.Text = message.ReplaceLineEndings(" ");
+        ToolTip.SetTip(status, message);
+    }
+
+    private void Ask(string message, params (string Caption, Action Run)[] commands)
+    {
+        add.IsEnabled = export.IsEnabled = rows.IsEnabled = close.IsVisible = false;
+        Feedback(message);
+        actions.IsVisible = true;
+        var cancel = new Button { Content = "Cancel", Margin = new Thickness(0, 5, 0, 0) };
+        actions.Children.Add(cancel);
+        cancel.Click += (_, _) => Reset();
+        foreach (var (caption, run) in commands)
+        {
+            var action = new Button { Content = caption, Margin = new Thickness(6, 5, 0, 0) };
+            action.Click += (_, _) => run();
+            actions.Children.Add(action);
+        }
+        cancel.Focus();
+    }
+
+    private void Reset(string? message = null)
+    {
+        busy = actions.IsVisible = false;
+        actions.Children.Clear();
+        add.IsEnabled = rows.IsEnabled = close.IsVisible = close.IsEnabled = true;
+        export.IsEnabled = rows.Children.Count > 0;
+        Feedback(message ?? (export.IsEnabled ? "" : "No themes added yet."));
+        if (IsLoaded) add.Focus();
+    }
+
+    private async Task Run(Func<Task<string?>> command)
+    {
+        if (busy) return;
+        busy = true;
+        add.IsEnabled = rows.IsEnabled = export.IsEnabled = close.IsEnabled = actions.IsVisible = false;
+        string? result = null;
+        try { result = await command(); }
+        catch (OperationCanceledException) { }
+        catch (Exception) { result = "Could not access the theme file. Choose a local JSON file and try again."; }
+        finally { Reset(result); }
+    }
+
+    internal Task Import(string? path = null) => Run(async () =>
+    {
+        if (path == null)
         {
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
-                Title = "Add a JAM theme or collection",
-                FileTypeFilter = [new FilePickerFileType("JAM theme JSON") { Patterns = ["*.json"] }]
+                Title = "Add themes", FileTypeFilter = [Json]
             });
-            if (files.Count == 0 || !IsVisible) return;
+            if (files.Count == 0) return null;
             using var file = files[0];
-            string message = file.TryGetLocalPath() is string path
-                ? appearance.Library.Import(path) : "Choose a local JSON file.";
-            if (appearance.Library.Themes.Count > 0 && Height < 500) Height = Math.Min(MaxHeight, 584);
-            Populate(true);
-            hint.Text = message;
+            path = file.TryGetLocalPath();
+            if (path == null) return "Choose a local JSON file.";
         }
-        catch (Exception) { hint.Text = "Could not open the theme file. Choose a readable local JSON file."; }
-        finally { manage.IsEnabled = true; }
-    }
+        Feedback("Adding themes…");
+        var before = appearance.Library.Themes;
+        string result = await appearance.ImportAsync(path);
+        if (before != appearance.Library.Themes) Populate();
+        return result;
+    });
 
-    private Control RemovalRow(JamTheme theme)
+    private Task Export(JamTheme? theme = null, bool linked = false) => Run(async () =>
     {
-        var row = new DockPanel();
-        var remove = new Button { Content = "Remove" };
-        var cancel = new Button { Content = "Cancel", IsVisible = false, Margin = new Thickness(6, 0, 0, 0) };
-        DockPanel.SetDock(cancel, Dock.Right);
-        DockPanel.SetDock(remove, Dock.Right);
-        row.Children.Add(cancel);
-        row.Children.Add(remove);
-        row.Children.Add(new TextBlock
+        string name = theme == null ? "JAM Themes" : !linked && appearance.Library.Partner(theme)?.Name == theme.Name
+            ? $"{theme.Name} {theme.Mode}" : theme.Name;
+        using var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
-            Text = theme.Name, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center
+            Title = theme == null ? "Export collection" : linked ? "Export light and dark together" : "Export theme",
+            SuggestedFileName = ThemeLibrary.FileName(name),
+            DefaultExtension = "json", FileTypeChoices = [Json], ShowOverwritePrompt = true
         });
-        AutomationProperties.SetName(remove, "Remove " + theme.Name);
-        remove.Click += (_, _) =>
-        {
-            if (cancel.IsVisible)
-            {
-                appearance.Remove(theme.Id);
-                Populate(true);
-                manage.Focus();
-                return;
-            }
-            cancel.IsVisible = true;
-            remove.Content = "Confirm remove";
-            AutomationProperties.SetName(remove, "Confirm removal of " + theme.Name);
-            cancel.Focus();
-        };
-        cancel.Click += (_, _) =>
-        {
-            cancel.IsVisible = false;
-            remove.Content = "Remove";
-            AutomationProperties.SetName(remove, "Remove " + theme.Name);
-            remove.Focus();
-        };
-        return new Border { Classes = { "panel" }, Padding = new Thickness(12, 8), Child = row };
-    }
+        if (file == null) return null;
+        return file.TryGetLocalPath() is string path
+            ? appearance.Library.Export(path, theme?.Id, linked) : "Choose a local JSON file.";
+    });
 
-    private Button Choice(JamTheme? theme)
+    private Task ExportSeparate(JamTheme theme) => Run(async () =>
     {
-        string id = theme?.Id ?? "system", name = theme?.Name ?? "System Default";
-        string mode = theme == null ? "Follow your desktop" : theme.Dark ? "Dark" : "Light";
-        var title = new DockPanel();
-        var mark = new PathIcon { Data = IconData("CheckIcon"), Margin = new Thickness(8, 0, 0, 0) };
-        var label = new TextBlock { Text = mode, FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
-        DockPanel.SetDock(mark, Dock.Right);
-        DockPanel.SetDock(label, Dock.Right);
-        title.Children.Add(mark);
-        title.Children.Add(label);
-        title.Children.Add(new TextBlock
+        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
         {
-            Text = name, FontSize = 15, FontWeight = FontWeight.SemiBold,
-            TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 8, 0)
+            Title = "Export light and dark as two JSON files"
         });
-        var content = new StackPanel { Spacing = 10 };
-        Control? preview = theme == null ? null : Preview(theme);
-        if (preview != null) content.Children.Add(preview);
-        content.Children.Add(title);
-        var button = new Button { Classes = { "preview" }, Content = content, Tag = id };
-        AutomationProperties.SetName(button, name + ", " + mode);
-        ToolTip.SetTip(button, name);
-        button.Click += (_, _) => appearance.Select(id);
-        choices.Add((button, mark, preview));
-        return button;
-    }
+        if (folders.Count == 0) return null;
+        using var folder = folders[0];
+        return folder.TryGetLocalPath() is string path
+            ? appearance.Library.ExportSeparate(path, theme.Id) : "Choose a local folder.";
+    });
+}
 
-    private static Geometry IconData(string name) => (Geometry)Application.Current!.Resources[name]!;
-
-    // A miniature workspace built exclusively from shared icons and theme colors.
-    private static Control Preview(JamTheme theme)
+// A fictional album built exclusively from the candidate's color roles and swatches.
+internal sealed class AlbumSample(JamTheme theme) : Control
+{
+    internal static Control Create(JamTheme theme)
     {
-        var sample = new StackPanel { Spacing = 8 };
-        var strip = new UniformGrid { Rows = 1, ColumnSpacing = 4 };
+        var strip = new UniformGrid { Rows = 1, ColumnSpacing = 3, Height = 15 };
         foreach (var color in theme.Swatches)
-            strip.Children.Add(new Border { Background = new SolidColorBrush(color), Height = 13, CornerRadius = new CornerRadius(3) });
-        var row = new DockPanel();
-        var action = new Border
-        {
-            Background = new SolidColorBrush(theme["primaryAction"]), CornerRadius = new CornerRadius(5),
-            Padding = new Thickness(12, 7),
-            Child = new TextBlock
+            strip.Children.Add(new Border
             {
-                Text = "Apply prompt", FontWeight = FontWeight.SemiBold, FontSize = 12,
-                Foreground = new SolidColorBrush(Appearance.Readable(theme, "onPrimaryAction", theme["primaryAction"]))
+                Background = new SolidColorBrush(color), BorderThickness = new Thickness(1),
+                BorderBrush = new SolidColorBrush(Colors.Gray, .45), CornerRadius = new CornerRadius(3)
+            });
+        return new StackPanel
+        {
+            Spacing = 8, Margin = new Thickness(0, 0, 0, 8),
+            Children =
+            {
+                new Viewbox { Child = new AlbumSample(theme) { Width = 288, Height = 116 }, MaxHeight = 160 },
+                strip
             }
         };
-        DockPanel.SetDock(action, Dock.Right);
-        row.Children.Add(action);
-        row.Children.Add(new Border
+    }
+
+    public override void Render(DrawingContext context)
+    {
+        SolidColorBrush Brush(string role) => new(theme[role]);
+        void Box(string fill, double x, double y, double w, double h, double r = 4, string? border = null) =>
+            context.DrawRectangle(Brush(fill), border == null ? null : new Pen(Brush(border)), new Rect(x, y, w, h), r, r);
+        void Label(string text, double x, double y, string role, int size = 10, bool bold = false) =>
+            context.DrawText(new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+                new Typeface(FontFamily.Default, weight: bold ? FontWeight.Bold : FontWeight.Normal),
+                size, Brush(role)), new Point(x, y));
+
+        Box("appBackground", .5, .5, 287, 115, 6, "controlBorder");
+        Box("navigationBackground", 1, 1, 72, 114, 5);
+        Label("Gallery", 10, 8, "navigationText", 13, true);
+        Label("Library", 10, 35, "navigationText");
+        Box("selectedBackground", 6, 54, 61, 20);
+        Label("Albums", 10, 57, "selectedForeground", 10, true);
+        Label("Favorites", 10, 80, "navigationText");
+        Label("Edit album", 81, 6, "primaryText", 12, true);
+        Box("successBackground", 224, 5, 56, 16, 8);
+        Label("Synced", 235, 7, "successForeground", 9);
+        Box("surface", 80, 27, 200, 82, 5, "decorativeBorder");
+        var swatches = theme.Swatches.Select(c => new SolidColorBrush(c)).ToArray();
+        using (context.PushClip(new RoundedRect(new Rect(85, 32, 90, 72), 4)))
         {
-            Background = new SolidColorBrush(theme["surface"]), CornerRadius = new CornerRadius(5),
-            Margin = new Thickness(0, 0, 8, 0),
-            Child = new PathIcon
-            {
-                Data = IconData("ImageIcon"), HorizontalAlignment = HorizontalAlignment.Center, Margin = default,
-                Foreground = new SolidColorBrush(Appearance.Readable(theme, "primaryText", theme["surface"]))
-            }
-        });
-        sample.Children.Add(new Border
-        {
-            Background = new SolidColorBrush(theme["appBackground"]), CornerRadius = new CornerRadius(6),
-            Child = row, Padding = new Thickness(10)
-        });
-        sample.Children.Add(strip);
-        return sample;
+            context.DrawRectangle(swatches[1], null, new Rect(85, 32, 90, 72));
+            context.DrawEllipse(swatches[0], null, new Point(151, 49), 10, 10);
+            context.DrawGeometry(swatches[2], null, Geometry.Parse("M85,78 L113,45 L151,85 L175,67 V104 H85 Z"));
+            context.DrawGeometry(swatches[3], null, Geometry.Parse("M85,88 L108,74 L126,84 L158,63 L175,77 V104 H85 Z"));
+            context.DrawGeometry(swatches[4], null, Geometry.Parse("M85,84 Q122,103 175,81 V104 H85 Z"));
+        }
+        Label("Album name", 182, 35, "secondaryText", 10, true);
+        Box("inputBackground", 182, 52, 92, 19, 3, "inputBorder");
+        Label("Weekend away", 186, 55, "inputText");
+        Box("secondaryAction", 182, 80, 46, 20, 3, "controlBorder");
+        Label("Cancel", 188, 83, "onSecondaryAction");
+        Box("primaryAction", 232, 80, 42, 20);
+        Label("Save", 240, 83, "onPrimaryAction", 10, true);
     }
 }

@@ -12,6 +12,7 @@ from portable import write_archive
 from privacy import BATCH_REVISION, LEGACY_REVISIONS, QUEUE_REVISION, QUICK_EDIT_REVISION
 
 REVIEWED = "e" * 40
+BEFORE_THEMES = "d" * 40
 QUICK_EDIT = "app/docs/screenshots/quick-edit.png"
 THEMES = "app/docs/screenshots/themes.png"
 QUEUE = "app/docs/screenshots/queue.png"
@@ -26,6 +27,7 @@ class BuildPrivacyTests(unittest.TestCase):
         self.root = Path(temporary.name)
         self.source = {name: b"approved example" for name in build.MANUAL}
         self.source.update({
+            build.THEMES: b"synthetic default collection",
             build.LAUNCHER: b"#!/bin/sh\n",
             "packaging/linux/runtime-files.txt": b"JAM APImagen\nJAM APImagen.dll\ncreatedump\n",
             "src/Program.cs": b"// fixture", "assets/APImagen.png": b"demo",
@@ -37,11 +39,14 @@ class BuildPrivacyTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"synthetic private data")
 
-    def publish(self, platform):
+    def publish(self, platform, *, themes=True):
         publish = self.root / platform / "new"
         publish.mkdir(parents=True)
         for name in build.runtime(platform, self.source):
             (publish / name).write_bytes(b"offline binary fixture")
+        if themes:
+            (publish / "assets").mkdir()
+            (publish / build.THEMES).write_bytes(self.source[build.THEMES])
         return publish
 
     def test_export_is_closed_to_ambient_resources(self):
@@ -52,7 +57,26 @@ class BuildPrivacyTests(unittest.TestCase):
         isolated = self.root / "isolated"
         build.export(self.source, isolated)
         written = {p.relative_to(isolated).as_posix() for p in isolated.rglob("*") if p.is_file()}
-        self.assertEqual(written, {"src/Program.cs", "assets/APImagen.png", "LICENSE"})
+        self.assertEqual(written, {"src/Program.cs", "assets/APImagen.png", build.THEMES, "LICENSE"})
+
+    def test_published_collection_must_match_and_be_alone(self):
+        for platform in ("windows", "linux"):
+            publish = self.publish(platform)
+            target = publish / build.THEMES
+            dest = publish.parent / "output"
+            extra = target.parent / "synthetic-private"
+            extra.mkdir()
+            with self.assertRaises(ValueError):
+                build.assemble(platform, self.source, publish, dest)
+            extra.rmdir()
+            self.private(target)
+            with self.assertRaises(ValueError):
+                build.assemble(platform, self.source, publish, dest)
+            self.assertEqual(target.read_bytes(), b"synthetic private data")
+            target.unlink()
+            with self.assertRaises(ValueError):
+                build.assemble(platform, self.source, publish, dest)
+            self.assertFalse(dest.exists())
 
     def test_unexpected_publish_files_never_enter_packages(self):
         for platform in ("windows", "linux"):
@@ -80,6 +104,12 @@ class BuildPrivacyTests(unittest.TestCase):
             build.install(platform, paths, fresh, package, files, REVIEWED, self.source, None)
             expected = hashlib.sha256(archive.read_bytes()).hexdigest()
             self.assertEqual(build.verify(platform, self.source, paths, REVIEWED), expected)
+            seed = output / "app" / build.THEMES
+            self.assertEqual(seed.read_bytes(), self.source[build.THEMES])
+            self.private(seed)
+            with self.assertRaises(ValueError):
+                build.verify(platform, self.source, paths, REVIEWED)
+            seed.write_bytes(self.source[build.THEMES])
             with self.assertRaises(ValueError):
                 build.verify(platform, self.source, paths, "other-commit")
             # Even an empty subfolder can reveal the chosen destination.
@@ -115,11 +145,12 @@ class BuildPrivacyTests(unittest.TestCase):
                 build.check_existing(paths)
 
     def prepare_upgrade(self, platform, old):
-        publish = self.publish(platform)
+        publish = self.publish(platform, themes=False)
         paths = build.destinations(self.root, platform)
         fresh = publish.parent / "clean"
         package = publish.parent / "archive"
         legacy = dict(self.source)
+        del legacy[build.THEMES]
         for name in ADDED_IMAGES:
             if name not in build.support(platform, old):
                 del legacy[name.removeprefix("app/")]
@@ -137,8 +168,12 @@ class BuildPrivacyTests(unittest.TestCase):
             expected.add(THEMES)
         if old == QUEUE_REVISION:
             expected.add(QUEUE)
+        if old == BEFORE_THEMES:
+            expected = set(ADDED_IMAGES)
         self.assertEqual(prior["files"].keys() & set(ADDED_IMAGES), expected)
         fresh = publish.parent / "upgrade"
+        (publish / "assets").mkdir()
+        (publish / build.THEMES).write_bytes(self.source[build.THEMES])
         files = build.assemble(platform, self.source, publish, fresh)
         write_archive(platform, fresh, package, files)
         return legacy, (platform, paths, fresh, package, files, REVIEWED, self.source, prior)
@@ -146,6 +181,24 @@ class BuildPrivacyTests(unittest.TestCase):
     def test_upgrade_two_screenshot_distributions(self):
         for platform, old in zip(("windows", "linux"), sorted(LEGACY_REVISIONS), strict=True):
             self.check_upgrade(platform, old)
+
+    def test_upgrade_adds_only_default_collection_and_preserves_collisions(self):
+        for platform in ("windows", "linux"):
+            legacy, args = self.prepare_upgrade(platform, BEFORE_THEMES)
+            _, paths, _, _, _, revision, source, _ = args
+            target = paths[0] / "app" / build.THEMES
+            with patch.object(build, "snapshot", return_value=legacy):
+                self.private(target)
+                with self.assertRaises(ValueError):
+                    build.install(*args)
+                self.assertEqual(target.read_bytes(), b"synthetic private data")
+                target.unlink()
+                with self.assertRaises(ValueError):
+                    build.install(*args)
+                target.parent.rmdir()
+                build.install(*args)
+                build.verify(platform, source, paths, revision)
+                self.assertEqual(target.read_bytes(), source[build.THEMES])
 
     def test_upgrade_three_screenshot_distributions(self):
         for platform in ("windows", "linux"):

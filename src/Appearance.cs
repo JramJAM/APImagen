@@ -1,5 +1,8 @@
+using System.Runtime.InteropServices;
 using Avalonia;
+using Avalonia.Animation;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Media;
 using Avalonia.Styling;
 
@@ -24,36 +27,57 @@ internal sealed class Appearance : IDisposable
         if (Library.HasSavedSelection) Apply();
     }
 
-    public void Toggle()
+    private JamTheme? Partner => Library.Current is { } current ? Library.Partner(current) : null;
+    internal string ToggleHelp
     {
-        if (!HighContrast) Select(IsDark ? "light" : "dark");
+        get
+        {
+            string target = Partner is { } other ? $"{other.Name} ({other.Mode})" : IsDark ? "light mode" : "dark mode";
+            return $"Click to switch to {target}. Right-click or Shift-click to restore System Default.";
+        }
     }
 
-    public Task ShowPickerAsync(Window owner) => new ThemePicker(this).ShowDialog(owner);
+    public void Toggle(bool reset = false)
+    {
+        if (!HighContrast) Select(reset ? "system" : Partner?.Key ?? (IsDark ? "light" : "dark"));
+    }
 
     internal void Select(string id)
     {
-        if (Library.Select(id)) Apply();
+        string before = Library.Selected;
+        if (Library.Select(id) && before != Library.Selected) Apply(animate: true);
         else Changed?.Invoke();
     }
 
-    internal void Remove(string id)
+    internal async Task<string> ImportAsync(string path)
     {
-        if (Library.Remove(id)) Apply();
+        string result = await Library.ImportAsync(path);
+        Changed?.Invoke();
+        return result;
+    }
+
+    internal string Remove(string id)
+    {
+        string before = Library.Selected;
+        string result = Library.Remove(id);
+        if (before != Library.Selected) Apply(animate: true);
         else Changed?.Invoke();
+        return result;
     }
 
     private void VariantChanged(object? sender, EventArgs e) => Changed?.Invoke();
 
     private void ContrastChanged()
     {
+        fading?.Cancel();
         if (Library.Selected != "system") Apply();
         else Changed?.Invoke();
     }
 
-    private void Apply()
+    private void Apply(bool animate = false)
     {
         var theme = Library.Current;
+        if (animate && !HighContrast) Fade();
         app.SetAppearance(Library.Selected switch
         {
             "system" => ThemeVariant.Default,
@@ -65,8 +89,74 @@ internal sealed class Appearance : IDisposable
         Changed?.Invoke();
     }
 
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
+    private static extern bool SystemParametersInfo(uint action, uint param, out int result, uint flags);
+
+    private static bool AnimationsEnabled()
+    {
+        if (OperatingSystem.IsWindows())
+            return SystemParametersInfo(0x1042, 0, out int enabled, 0) && enabled != 0;
+
+        // Read the desktop preference where the GNOME schema is available.
+        // GSettings requires checking both schema and key before constructing settings.
+        const string gio = "libgio-2.0.so.0";
+        [DllImport(gio)] static extern IntPtr g_settings_schema_source_get_default();
+        [DllImport(gio)] static extern IntPtr g_settings_schema_source_lookup(IntPtr source, string name, int recursive);
+        [DllImport(gio)] static extern int g_settings_schema_has_key(IntPtr schema, string key);
+        [DllImport(gio)] static extern void g_settings_schema_unref(IntPtr schema);
+        [DllImport(gio)] static extern IntPtr g_settings_new_full(IntPtr schema, IntPtr backend, IntPtr path);
+        [DllImport(gio)] static extern int g_settings_get_boolean(IntPtr settings, string key);
+        [DllImport("libgobject-2.0.so.0")] static extern void g_object_unref(IntPtr obj);
+        try
+        {
+            var source = g_settings_schema_source_get_default();
+            if (source == IntPtr.Zero) return false;
+            var schema = g_settings_schema_source_lookup(source, "org.gnome.desktop.interface", 1);
+            if (schema == IntPtr.Zero) return false;
+            try
+            {
+                const string key = "enable-animations";
+                if (g_settings_schema_has_key(schema, key) == 0) return false;
+                var settings = g_settings_new_full(schema, IntPtr.Zero, IntPtr.Zero);
+                if (settings == IntPtr.Zero) return false;
+                try { return g_settings_get_boolean(settings, key) != 0; }
+                finally { g_object_unref(settings); }
+            }
+            finally { g_settings_schema_unref(schema); }
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { return false; }
+    }
+
+    private CancellationTokenSource? fading;
+
+    // Fade the content over the new background without taking a snapshot of
+    // the editor, its prompts or any images. Never animate contrast changes.
+    private void Fade()
+    {
+        if (app.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop || !AnimationsEnabled()) return;
+        fading?.Cancel();
+        fading?.Dispose();
+        fading = new();
+        foreach (var window in desktop.Windows)
+        {
+            if (!window.IsVisible || window.Content is not Control content) continue;
+            var fade = new Animation
+            {
+                Duration = TimeSpan.FromMilliseconds(200),
+                Children =
+                {
+                    new KeyFrame { Cue = new Cue(0), Setters = { new Setter(Visual.OpacityProperty, .72) } },
+                    new KeyFrame { Cue = new Cue(1), Setters = { new Setter(Visual.OpacityProperty, 1d) } }
+                }
+            };
+            _ = fade.RunAsync(content, fading.Token);
+        }
+    }
+
     public void Dispose()
     {
+        fading?.Cancel();
+        fading?.Dispose();
         app.ActualThemeVariantChanged -= VariantChanged;
         app.ContrastChanged -= ContrastChanged;
         app.SetPalette(null);

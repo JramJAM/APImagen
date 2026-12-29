@@ -22,7 +22,11 @@ function setTheme(state) {
     else delete root.dataset.mode;
     root.classList.toggle("contrast", Boolean(state?.contrast));
     const palette = state?.contrast ? null : state?.palette;
-    for (const name of ["ink", "accent", "surface", "background"]) {
+    root.style.setProperty("--scrimOpacity", Number.isFinite(palette?.scrimOpacity) ? String(palette.scrimOpacity) : "");
+    for (const name of ["ink", "accent", "surface", "background", "canvas", "muted", "line", "positive",
+        "warning", "focus", "primary", "onPrimary", "secondary", "onSecondary", "hover", "onHover",
+        "pressed", "onPressed", "chosen", "onChosen", "edge", "input", "inputText", "placeholder",
+        "inputBorder", "scrim"]) {
         const color = palette?.[name];
         root.style.setProperty("--" + name, /^#[0-9a-f]{6}$/i.test(color) ? color : "");
     }
@@ -35,6 +39,160 @@ function setTheme(state) {
         const luminance = .2126 * r + .7152 * g + .0722 * b;
         root.style.setProperty("--on-accent", luminance > .179 ? "black" : "white");
     }
+}
+
+// A preview belongs to this open dialog, never the shared editor. The server
+// supplies only display colors, safe labels and revision-checked option indices.
+function colorThemes(api, change) {
+    const picker = $("themePicker"), grid = $("themeGrid"), toggle = $("toggleTheme");
+    let state, catalog, cards = [], requestNumber = 0;
+    const mode = theme => theme.dark ? "Dark" : "Light";
+    const label = theme => theme.name + " (" + mode(theme) + ")";
+    const icon = (button, dark) => button.querySelector("use").setAttribute("href", dark ? "#moon" : "#sun");
+    toggle.onclick = event => change("toggleTheme", { value: event.shiftKey });
+    toggle.oncontextmenu = event => {
+        event.preventDefault();
+        if (!toggle.disabled) change("toggleTheme", { value: true });
+    };
+    $("themeDone").onclick = () => picker.close();
+    $("manageThemes").onclick = () => {
+        $("manageHint").hidden = !$("manageHint").hidden;
+        $("manageThemes").setAttribute("aria-expanded", String(!$("manageHint").hidden));
+    };
+    $("systemTheme").onclick = () => change("theme", { value: 0 });
+
+    function show(card) {
+        const { current, alternate, root } = card;
+        const option = root.querySelector(".themeOption"), variant = root.querySelector(".variant");
+        option.title = label(current) + (current.description ? "\n" + current.description : "");
+        option.setAttribute("aria-label", option.title);
+        write(root.querySelector("strong"), current.name);
+        write(root.querySelector(".themeDescription"), current.description);
+        const sample = root.querySelector(".sample");
+        for (const [role, color] of Object.entries(current.colors)) sample.style.setProperty("--" + role, color);
+        current.swatches.forEach((color, i) => sample.style.setProperty("--s" + (i + 1), color));
+        variant.hidden = !alternate;
+        root.querySelector(".modeBadge").hidden = Boolean(alternate);
+        if (alternate) {
+            icon(variant, current.dark);
+            write(variant.querySelector("span"), mode(current));
+            variant.title = "Preview " + label(alternate) + ". Select the card to apply it.";
+            variant.setAttribute("aria-label", variant.title);
+        } else write(root.querySelector(".modeBadge"), mode(current));
+    }
+
+    function arrange() {
+        const focused = document.activeElement;
+        cards.sort((a, b) => a.current.name.localeCompare(b.current.name, undefined, { sensitivity: "accent" })
+            || a.order - b.order);
+        cards.forEach((card, i) => {
+            if (grid.children[i + 1] !== card.root) grid.insertBefore(card.root, grid.children[i + 1] || null);
+            card.root.querySelector(".themeOption").setAttribute("aria-pressed", String(card.current.index === state.theme));
+        });
+        if (grid.contains(focused)) focused.focus();
+    }
+
+    function flip(card) {
+        [card.current, card.alternate] = [card.alternate, card.current];
+        show(card);
+    }
+
+    function create({ first, second }, overrides) {
+        const root = clone("themeCard").firstElementChild;
+        const card = { current: first, alternate: second, root, order: Math.min(first.index, second?.index ?? first.index) };
+        root.querySelector(".themeOption").onclick = () => change("theme", { value: card.current.index });
+        root.querySelector(".variant").onclick = () => {
+            flip(card);
+            arrange();
+            root.scrollIntoView({ block: "nearest" });
+        };
+        const manual = second && overrides.has(state.dark ? first.handle : second.handle);
+        if (second && (manual ? first.dark === state.dark : first.dark !== state.dark)) flip(card);
+        else show(card);
+        return card;
+    }
+
+    function refresh() {
+        $("systemTheme").setAttribute("aria-pressed", String(state.theme === 0));
+        const match = cards.find(c => c.current.index === state.theme || c.alternate?.index === state.theme);
+        const selected = match && (match.current.index === state.theme ? match.current : match.alternate);
+        const title = selected ? (match.alternate ? label(selected) : selected.name)
+            : ["System Default", "Light mode", "Dark mode"][state.theme];
+        write($("themeStatus"), title ? title + " selected." : "");
+        write($("themeHint"), state.contrast ? "High contrast takes priority. Your choice applies when it ends." :
+            cards.some(c => c.alternate) ? "Use the sun or moon to preview. Select a card to apply it." :
+            cards.length ? "Choose a theme to apply it immediately." : "Use Add/remove themes to import a JSON theme or collection.");
+        arrange();
+    }
+
+    async function populate(keepPreviews = false) {
+        const ticket = ++requestNumber;
+        catalog = state.catalog;
+        const dark = state.dark;
+        const overrides = new Set(keepPreviews ? cards.filter(card => card.alternate && card.current.dark !== dark)
+            .map(card => card.current.handle) : []);
+        const restore = grid.contains(document.activeElement);
+        for (const card of cards) card.root.remove();
+        cards = [];
+        write($("themeHint"), "Loading themes…");
+        write($("themeStatus"), "");
+        try {
+            const data = await api("themes");
+            if (ticket !== requestNumber || !picker.open || !picker.isConnected) return;
+            if (data.catalog !== catalog) {
+                catalog = null;
+                write($("themeHint"), "Waiting for the desktop theme list…");
+                return;
+            }
+            if (dark !== state.dark) overrides.clear();
+            cards = data.cards.map(pair => create(pair, overrides));
+            refresh();
+            if (restore && (document.activeElement === document.body || grid.contains(document.activeElement)))
+                (grid.querySelector('[aria-pressed="true"]') ?? $("systemTheme")).focus();
+        } catch {
+            if (ticket === requestNumber && picker.isConnected) write($("themeHint"), "Reopen Color themes to try again.");
+        }
+    }
+
+    $("theme").onclick = () => {
+        $("manageHint").hidden = true;
+        $("manageThemes").setAttribute("aria-expanded", "false");
+        write($("themeError"), "");
+        picker.showModal();
+        populate();
+    };
+    grid.onkeydown = event => {
+        if (!event.target.matches(".themeOption") || event.ctrlKey || event.metaKey || event.altKey) return;
+        const items = [...grid.querySelectorAll(".themeOption")];
+        const i = items.indexOf(event.target), last = items.length - 1;
+        const columns = getComputedStyle(grid).gridTemplateColumns.split(" ").length;
+        const destination = {
+            Home: 0, End: last, ArrowLeft: i - 1, ArrowRight: i + 1, ArrowUp: i - columns,
+            ArrowDown: !i ? 1 : Math.floor((i - 1) / columns) === Math.floor((last - 1) / columns) ? i : i + columns
+        }[event.key];
+        if (destination === undefined) return;
+        event.preventDefault();
+        const target = items[Math.max(0, Math.min(last, destination))];
+        target.focus();
+        target.click();
+    };
+    return next => {
+        const modeChanged = state?.dark !== next.dark;
+        const selectedChanged = state?.theme !== next.theme || state?.contrast !== next.contrast;
+        state = next;
+        icon(toggle, state.dark);
+        toggle.title = state.contrast ? "High contrast is active" :
+            "Click to switch to " + (state.partner || (state.dark ? "light mode" : "dark mode")) +
+            ". Right-click or Shift-click to restore System Default.";
+        toggle.setAttribute("aria-label", toggle.title);
+        if (!picker.open) return;
+        if (catalog !== state.catalog) return populate(!modeChanged);
+        if (!modeChanged && !selectedChanged) return;
+        if (modeChanged) for (const card of cards) {
+            if (card.alternate && card.current.dark !== state.dark) flip(card);
+        }
+        refresh();
+    };
 }
 
 class RequestError extends Error {
@@ -204,6 +362,7 @@ function startSession(token) {
     $("session").hidden = true;
     $("welcome").hidden = true;
     const loader = imageLoader(api);
+    const updateThemes = colorThemes(api, change);
     const tiles = pagedList("tiles", "imagePages", "tile", 48, loader, renderTile);
     const jobs = pagedList("jobs", "jobPages", "job", 32, loader, renderJob);
     const prompt = $("prompt");
@@ -245,6 +404,7 @@ function startSession(token) {
         if (signal.aborted) return;
         $("alert").hidden = !message;
         write($("error"), message);
+        if ($("themePicker").open) write($("themeError"), message);
     }
     $("dismiss").onclick = () => notify("");
 
@@ -379,7 +539,7 @@ function startSession(token) {
         };
     }
     fill($("parallel"), Array.from({ length: 10 }, (_, i) => String(i + 1)), 0);
-    for (const field of [...fields, "sort", "theme", "parallel"]) {
+    for (const field of [...fields, "sort", "parallel"]) {
         const select = $(field);
         select.onchange = () => {
             const value = select.selectedIndex + (field === "parallel" ? 1 : 0);
@@ -429,7 +589,9 @@ function startSession(token) {
         $("browse").disabled = $("import").disabled = busy;
         $("apply").disabled = writing || uploading || !state.canApply ||
             (!currentJob()?.needsSave && (!state.keyReady || draft || composing || over));
-        $("theme").disabled = writing || state.contrast;
+        $("toggleTheme").disabled = writing || state.contrast;
+        $("theme").disabled = writing;
+        for (const option of $("themeGrid").querySelectorAll(".themeOption")) option.disabled = writing;
         for (const field of [...fields, "parallel", "autoRetry"]) $(field).disabled = writing;
         $("stop").disabled = writing;
         $("clear").disabled = writing || !state.canClear;
@@ -460,7 +622,7 @@ function startSession(token) {
         state = next;
         $("session").hidden = false;
         setTheme(state);
-        fill($("theme"), state.themes, state.theme);
+        updateThemes(state);
         for (const field of fields) fill($(field), state.choices[field], state.options[field]);
         $("parallel").selectedIndex = state.parallel - 1;
         $("autoRetry").checked = state.autoRetry;

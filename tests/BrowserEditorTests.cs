@@ -49,7 +49,8 @@ internal static partial class Program
                 string body = await response.Content.ReadAsStringAsync();
                 Check((int)response.StatusCode == expected && HasNoDestination(body) &&
                     !body.Contains(credential) && !body.Contains(access) && !body.Contains("folderLabel") &&
-                    !body.Contains("sourceId"), "Only safe browser fields");
+                    !body.Contains("sourceId") && !body.Contains("private-theme-marker") &&
+                    !body.Contains("pairedThemeId"), "Only safe browser fields");
                 var value = JsonSerializer.Deserialize<JsonElement>(body);
                 if (value.TryGetProperty("revision", out var rev)) revision = rev.GetString();
                 return value;
@@ -86,6 +87,42 @@ internal static partial class Program
         var idle = await Send("state", since: initial.GetProperty("version").GetString());
         Check(idle.GetProperty("unchanged").GetBoolean() && !idle.TryGetProperty("prompt", out _),
             "Idle polls omit private editor content");
+        var catalog = await Send("themes");
+        var cards = catalog.GetProperty("cards");
+        Check(cards.GetArrayLength() == 13 && cards.EnumerateArray().All(card =>
+            !card.GetProperty("first").GetProperty("dark").GetBoolean() &&
+            card.GetProperty("second").GetProperty("dark").GetBoolean() &&
+            card.GetProperty("first").GetProperty("swatches").GetArrayLength() == 5) &&
+            cards.EnumerateArray().Any(card => card.GetProperty("first").GetProperty("name").GetString() == "Apple") &&
+            initial.GetProperty("catalog").GetString() == catalog.GetProperty("catalog").GetString() &&
+            editor.Appearance.Library.Selected == "system", "Read-only browser previews of all bundled pairs");
+        int light = cards[0].GetProperty("first").GetProperty("index").GetInt32();
+        int dark = cards[0].GetProperty("second").GetProperty("index").GetInt32();
+        var chosen = await Send("theme", dark);
+        Check(chosen.GetProperty("dark").GetBoolean() && chosen.GetProperty("palette").GetProperty("primary")
+            .GetString() != null, "Browser applies the displayed variant");
+        Check((await Send("toggleTheme", false)).GetProperty("theme").GetInt32() == light &&
+            (await Send("toggleTheme", true)).GetProperty("theme").GetInt32() == 0,
+            "Browser toggles the linked partner and restores System Default");
+        var addition = ThemeFile.Read(ThemeLibrary.DefaultPath, out _)["themes"]![0]!.AsObject();
+        addition.Remove("pairedThemeId");
+        addition["id"] = "private-theme-marker-id";
+        addition["name"] = "private-theme-marker-name";
+        addition["description"] = "private-theme-marker-description";
+        string sample = Path.Combine(root, "browser-theme.json");
+        File.WriteAllText(sample, addition.ToJsonString());
+        await editor.Appearance.ImportAsync(sample);
+        await Send("theme", light, expected: 409);
+        await Send("state");
+        var custom = (await Send("themes")).GetProperty("cards").EnumerateArray()
+            .Single(c => c.GetProperty("second").ValueKind == JsonValueKind.Null).GetProperty("first");
+        Check(custom.GetProperty("name").GetString()!.StartsWith("Custom theme ", StringComparison.Ordinal) &&
+            custom.GetProperty("description").GetString() == "", "Browser hides imported theme metadata");
+        await Send("theme", custom.GetProperty("index").GetInt32());
+        Check((await Send("toggleTheme", false)).GetProperty("theme").GetInt32() ==
+            (custom.GetProperty("dark").GetBoolean() ? 1 : 2), "Unpaired browser theme switches to opposite manual mode");
+        await Send("theme", 0);
+        Check(jobs.Count == 0 && mock.Calls == 0, "Browser theme operations never submit edits");
         await Send("folder", "forbidden", expected: 409);
         await Send("state");
         await Send("key", "forbidden", expected: 409);

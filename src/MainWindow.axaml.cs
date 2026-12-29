@@ -35,6 +35,7 @@ public partial class MainWindow : Window
     private bool confirmedClose;
     private bool confirming;
     private bool enterDown;
+    private bool resetAppearance;
     private IPointer? licensePointer;
     private Point licenseStart;
 
@@ -57,6 +58,21 @@ public partial class MainWindow : Window
         };
         appearance = new Appearance(profile.ProfileDirectory);
         appearance.Changed += RefreshAppearance;
+        // Click has no modifiers. Read them from the input that activates the button.
+        AppearanceButton.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            if (e.GetCurrentPoint(AppearanceButton).Properties.PointerUpdateKind != PointerUpdateKind.RightButtonPressed)
+                return;
+            e.Handled = true;
+            appearance.Toggle(reset: true);
+        }, RoutingStrategies.Tunnel);
+        AppearanceButton.AddHandler(PointerReleasedEvent, (_, e) =>
+            resetAppearance = e.KeyModifiers.HasFlag(KeyModifiers.Shift), RoutingStrategies.Tunnel);
+        AppearanceButton.AddHandler(KeyDownEvent, (_, e) =>
+            resetAppearance = e.KeyModifiers.HasFlag(KeyModifiers.Shift), RoutingStrategies.Tunnel);
+        AppearanceButton.AddHandler(KeyUpEvent, (_, e) =>
+            resetAppearance = e.KeyModifiers.HasFlag(KeyModifiers.Shift), RoutingStrategies.Tunnel);
+        AppearanceButton.LostFocus += (_, _) => resetAppearance = false;
         JobList.ItemsSource = queue.Jobs;
         queue.Changed += JobChanged;
         if (OperatingSystem.IsWindows())
@@ -205,10 +221,12 @@ public partial class MainWindow : Window
         Shell.Classes.Set("desktop", appearance.HighContrast || appearance.Library.Current == null);
         AppearanceIcon.Data = (Geometry?)this.FindResource(appearance.IsDark ? "MoonIcon" : "SunIcon");
         AppearanceButton.IsEnabled = !appearance.HighContrast;
-        string label = appearance.HighContrast ? "High contrast is active" :
-            appearance.IsDark ? "Dark mode · Switch to light" : "Light mode · Switch to dark";
-        ToolTip.SetTip(AppearanceButton, label);
+        string source = appearance.HighContrast ? "High contrast" : appearance.Library.Current?.Name ??
+            (appearance.Library.Selected == "system" ? "System Default" : "Manual");
+        string label = $"App appearance: {(appearance.IsDark ? "Dark" : "Light")} ({source})";
+        ToolTip.SetTip(AppearanceButton, $"{label}\n{appearance.ToggleHelp}");
         AutomationProperties.SetName(AppearanceButton, label);
+        AutomationProperties.SetHelpText(AppearanceButton, appearance.ToggleHelp);
         if (OperatingSystem.IsWindows())
         {
             TransparencyLevelHint = appearance.UseMica
@@ -218,8 +236,17 @@ public partial class MainWindow : Window
         if (appearance.Warning is { Length: > 0 } warning) Warn(warning);
     }
 
-    private void AppearanceClick(object? sender, RoutedEventArgs e) => appearance.Toggle();
-    private async void PaletteClick(object? sender, RoutedEventArgs e) => await appearance.ShowPickerAsync(this);
+    private void AppearanceClick(object? sender, RoutedEventArgs e)
+    {
+        appearance.Toggle(resetAppearance);
+        resetAppearance = false;
+    }
+
+    private async void PaletteClick(object? sender, RoutedEventArgs e)
+    {
+        await ThemePicker.ShowModal<object?>(this, new ThemePicker(appearance), appearance, DialogScrim);
+        if (IsVisible) PaletteButton.Focus();
+    }
 
     private static void Configure(ComboBox box, string[] values, string selected)
     {
@@ -426,13 +453,13 @@ public partial class MainWindow : Window
         Dispatcher.UIThread.Post(() =>
         {
             if (IsVisible && !OwnedWindows.OfType<LicenseWindow>().Any())
-                _ = new LicenseWindow().ShowDialog(this);
+                _ = ThemePicker.ShowModal<object?>(this, new LicenseWindow(), appearance, DialogScrim);
         });
     }
 
     private async Task ManageKeyAsync()
     {
-        if (await new KeyWindow(profile).ShowDialog<bool>(this))
+        if (await ThemePicker.ShowModal<bool>(this, new KeyWindow(profile), appearance, DialogScrim))
         {
             browser?.Invalidate();
             if (current?.NeedsSave != true) Warn();
@@ -848,7 +875,7 @@ public partial class MainWindow : Window
         };
         stay.Click += (_, _) => dialog.Close(false);
         discard.Click += (_, _) => dialog.Close(true);
-        return dialog.ShowDialog<bool>(this);
+        return ThemePicker.ShowModal<bool>(this, dialog, appearance, DialogScrim);
     }
 
     private void HandleClosed(object? sender, EventArgs e)

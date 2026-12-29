@@ -17,6 +17,9 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <EmbeddedResource Include="index.html;editor.css;editor.js" LogicalName="APImagen.%(Filename)%(Extension)" />
     <AvaloniaResource Include="../assets/APImagen.png" Link="APImagen.png" />
+    <Content Include="../assets/JAM Themes.json" Link="assets/JAM Themes.json"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+             ExcludeFromSingleFile="true" />
     <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
     <PackageReference Include="Avalonia.Wayland" Version="12.2.2" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />

@@ -86,6 +86,7 @@ internal static partial class Program
             {
                 await TestLicense(Path.Combine(sandbox.FullName, "terms"));
                 await TestContactSheet(Path.Combine(sandbox.FullName, "sheet"));
+                await TestThemes(Path.Combine(sandbox.FullName, "themes"));
                 return;
             }
             await ImageClientTests.RunAsync();

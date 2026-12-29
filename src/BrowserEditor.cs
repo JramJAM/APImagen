@@ -16,6 +16,7 @@ public partial class MainWindow
         prompt = Prompt.Text, model = Model.SelectedIndex, quality = Quality.SelectedIndex,
         complexity = Complexity.SelectedIndex, moderation = Moderation.SelectedIndex,
         theme = appearance.Library.Selected, themes = session.Id(appearance.Library.Themes),
+        appearance.IsDark, appearance.HighContrast,
         gallery = session.Id(gallery), sort = GallerySort.SelectedIndex, selected, batchMode, rotation,
         picks = picks.Select(p => new { id = session.Id(p), p.Locked, p.Carried }),
         source = source == null ? null : session.Id(source), current = current?.Number,
@@ -25,19 +26,67 @@ public partial class MainWindow
         recovery = queue.Jobs.Where(j => j.NeedsSave).Select(j => j.Number)
     });
 
-    private string[] ThemeIds() => ["system", "light", "dark", .. appearance.Library.Themes.Select(t => t.Id)];
+    private string[] ThemeIds() => ["system", "light", "dark", .. appearance.Library.Themes.Select(t => t.Key)];
+
+    private static string Hex(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
+
+    // Only an open picker needs sample colors. Keep imported text, identifiers,
+    // unknown fields and the library file itself on the desktop.
+    private object BrowserThemes(BrowserSession session)
+    {
+        var library = appearance.Library;
+        var handles = session.ThemeHandles(library.Themes);
+        var indices = library.Themes.Index().ToDictionary(entry => entry.Item, entry => entry.Index + 3);
+        string[] roles = ["appBackground", "surface", "primaryText", "secondaryText", "navigationBackground",
+            "navigationText", "selectedBackground", "selectedForeground", "inputBackground", "inputText",
+            "primaryAction", "onPrimaryAction"];
+        object Sample(JamTheme theme, int number) => new
+        {
+            index = indices[theme], handle = handles[theme.Key], dark = theme.Dark,
+            name = theme.Bundled ? theme.Name : $"Custom theme {number}",
+            description = theme.Bundled ? theme.Description : "",
+            colors = roles.ToDictionary(role => role, role => Hex(theme[role])),
+            swatches = theme.Swatches.Select(Hex).ToArray()
+        };
+        return new
+        {
+            catalog = session.Id(library.Themes),
+            cards = library.CreatePreviews(false).OrderBy(card =>
+                Math.Min(indices[card.Current], indices[card.Alternate ?? card.Current])).Select(card =>
+            {
+                int number = Math.Min(indices[card.Current], indices[card.Alternate ?? card.Current]) - 2;
+                return new { first = Sample(card.Current, number),
+                    second = card.Alternate == null ? null : Sample(card.Alternate, number) };
+            }).ToArray()
+        };
+    }
 
     private object? BrowserPalette()
     {
         if (appearance.HighContrast || appearance.Library.Current is not { } theme) return null;
-        static string Hex(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
         var surface = theme["surface"];
         var ink = Appearance.Readable(theme, "primaryText", surface);
+        Color Paper(string role) => Appearance.Contrast(theme[role], ink) >= 4.5 ? theme[role] : surface;
+        Color Detail(string role, double minimum = 4.5) =>
+            new[] { surface, Paper("appBackground"), Paper("alternateSurface") }
+                .All(fill => Appearance.Contrast(theme[role], fill) >= minimum) ? theme[role] : ink;
+        string On(string role, string fill) => Hex(Appearance.Readable(theme, role, theme[fill]));
         return new
         {
             surface = Hex(surface), ink = Hex(ink),
-            background = Hex(Appearance.Contrast(theme["appBackground"], ink) >= 4.5 ? theme["appBackground"] : surface),
-            accent = Hex(Appearance.Readable(theme, "selectedBorder", surface))
+            background = Hex(Paper("appBackground")), canvas = Hex(Paper("alternateSurface")),
+            muted = Hex(Detail("secondaryText")), line = Hex(theme["decorativeBorder"]),
+            positive = Hex(Detail("successForeground")), warning = Hex(Detail("warningForeground")),
+            accent = Hex(Detail("selectedBorder", 3)), focus = Hex(Detail("focusIndicator", 3)),
+            primary = Hex(theme["primaryAction"]), onPrimary = On("onPrimaryAction", "primaryAction"),
+            secondary = Hex(theme["secondaryAction"]), onSecondary = On("onSecondaryAction", "secondaryAction"),
+            hover = Hex(theme["primaryHover"]), onHover = On("onPrimaryHover", "primaryHover"),
+            pressed = Hex(theme["primaryPressed"]), onPressed = On("onPrimaryPressed", "primaryPressed"),
+            chosen = Hex(theme["selectedBackground"]), onChosen = On("selectedForeground", "selectedBackground"),
+            edge = Hex(theme["controlBorder"]), input = Hex(theme["inputBackground"]),
+            inputText = On("inputText", "inputBackground"), placeholder = On("placeholder", "inputBackground"),
+            inputBorder = Hex(theme["inputBorder"]), scrim = Hex(theme["modalScrim"]),
+            scrimOpacity = theme.ScrimOpacity
         };
     }
 
@@ -86,8 +135,11 @@ public partial class MainWindow
                 needsSave = j.NeedsSave, saved = j.IsSaved, hasPreview = !j.PreviewUnavailable
             }).ToArray(),
             dark = appearance.IsDark, contrast = appearance.HighContrast,
+            partner = appearance.Library.Current is { } active && appearance.Library.Partner(active) is { } partner
+                ? partner.Bundled ? $"{partner.Name} ({partner.Mode})" : $"the linked {partner.Mode} theme"
+                : null,
             theme = Array.IndexOf(ThemeIds(), appearance.Library.Selected),
-            themes = new[] { "System Default", "Light", "Dark" }.Concat(appearance.Library.Themes.Select(t => t.Name)).ToArray(),
+            catalog = session.Id(appearance.Library.Themes),
             palette = BrowserPalette()
         };
     }
@@ -124,8 +176,11 @@ public partial class MainWindow
                 break;
             case "parallel": Choose(Concurrency, value.GetInt32() - 1); break;
             case "autoRetry": AutoRetryButton.IsChecked = value.GetBoolean(); break;
-            case "theme" when !appearance.HighContrast:
+            case "theme":
                 appearance.Select(ThemeIds()[value.GetInt32()]);
+                break;
+            case "toggleTheme" when !appearance.HighContrast:
+                appearance.Toggle(value.GetBoolean());
                 break;
             case "import":
                 bool asGallery = command.GetProperty("gallery").GetBoolean();

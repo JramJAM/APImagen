@@ -13,7 +13,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT / "tools"))
 from portable import ROOT as APP, EXECUTABLES, check_archive, check_folder, write_archive
-from privacy import approved_images, git, history, require, snapshot
+from privacy import THEMES, approved_images, git, history, require, snapshot
 
 MANUAL = ("LICENSE", "README.md", "THIRD-PARTY-NOTICES.txt", "docs/DEVELOPMENT.md",
           "docs/screenshots/workspace.png", "docs/screenshots/saved-edit.png",
@@ -53,9 +53,11 @@ def runtime(platform, source):
     return {name: "app/" + name for name in names}
 
 
-def support(platform, revision=None):
+def support(platform, revision=None, *, themes=False):
     pins = approved_images(revision)
     files = {f"app/{name}": name for name in MANUAL if not name.endswith(".png") or name in pins}
+    if themes:
+        files["app/" + THEMES] = THEMES
     if platform == "linux":
         files[APP] = LAUNCHER
     return files
@@ -98,6 +100,10 @@ def assemble(platform, source, publish, folder, revision=None):
     symbols = {"libHarfBuzzSharp.pdb", "libSkiaSharp.pdb"} if platform == "windows" else set()
     plain(publish, directory=True)
     actual = {p.name for p in publish.iterdir()}
+    if THEMES in source:
+        require("assets" in actual, "missing default theme collection")
+        check_folder(publish / "assets", {Path(THEMES).name: hashlib.sha256(source[THEMES]).hexdigest()})
+        actual.remove("assets")
     require(actual - symbols == binaries.keys(), "unexpected publish contents")
     folder.mkdir()
     expected = {}
@@ -106,7 +112,7 @@ def assemble(platform, source, publish, folder, revision=None):
         expected[relative] = digest(src)
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, dest)
-    for relative, name in support(platform, revision).items():
+    for relative, name in support(platform, revision, themes=THEMES in source).items():
         dest = folder / relative
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(source[name])
@@ -151,11 +157,11 @@ def check_proof(platform, source, paths, revision, proof):
     folder, archive, _ = paths
     require(proof and proof["revision"] == revision, "build was not made from this revision")
     files = proof["files"]
-    help_files = support(platform, revision)
+    help_files = support(platform, revision, themes=THEMES in source)
     require(set(files) == set(runtime(platform, source).values()) | set(help_files),
             "unapproved distribution members")
     for relative, name in help_files.items():
-        require(files[relative] == hashlib.sha256(source[name]).hexdigest(), "modified help or launcher")
+        require(files[relative] == hashlib.sha256(source[name]).hexdigest(), "modified support file or launcher")
     check_archive(platform, archive, files)
     if platform == "linux":
         require(all(os.access(folder / name, os.X_OK) for name in EXECUTABLES), "launcher is not executable")
@@ -210,7 +216,8 @@ def install(platform, paths, fresh, package, files, revision, source, prior):
     if prior is not None:
         old = prior["revision"]
         # Verify the previous inventory before allowing any exclusive additions.
-        additions = support(platform, revision).keys() - support(platform, old).keys()
+        additions = (support(platform, revision, themes=THEMES in source).keys()
+                     - support(platform, old, themes="app/" + THEMES in prior["files"]).keys())
         if platform == "linux":
             wayland = {"app/Avalonia.Wayland.dll", "app/NWayland.dll"}
             if wayland <= files.keys() and wayland.isdisjoint(prior["files"]):
@@ -226,11 +233,17 @@ def install(platform, paths, fresh, package, files, revision, source, prior):
         folder.mkdir()
         for name in ("app", "app/docs", "app/docs/screenshots"):
             (folder / name).mkdir()
+        if THEMES in source:
+            (folder / "app/assets").mkdir()
         for name in files:
             move_new(fresh / name, folder / name)
         check_folder(folder, files)
     else:
         claimed = []
+        assets = folder / "app/assets"
+        adding_assets = "app/" + THEMES in additions
+        if adding_assets:
+            assets.mkdir()
         try:
             for name in sorted(additions):
                 move_new(fresh / name, folder / name)
@@ -240,6 +253,12 @@ def install(platform, paths, fresh, package, files, revision, source, prior):
             for name in reversed(claimed):
                 if digest(folder / name) == files[name]:
                     move_new(folder / name, fresh / name)
+            if adding_assets:
+                # Remove only our new directory, and only while still empty.
+                try:
+                    assets.rmdir()
+                except OSError:
+                    pass
             raise
         # Replace only the exact approved files. Do not delete any directory.
         for name, previous in prior["files"].items():

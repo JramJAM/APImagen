@@ -30,6 +30,7 @@
 !/THIRD-PARTY-NOTICES.txt
 !/assets/APImagen.ico
 !/assets/APImagen.png
+!/assets/JAM Themes.json
 !/docs/DEVELOPMENT.md
 !/docs/screenshots/queue.png
 !/docs/screenshots/quick-edit.png
@@ -66,6 +67,7 @@
 !/src/Program.cs
 !/src/QuickEdit.cs
 !/src/Tailnet.cs
+!/src/ThemeFile.cs
 !/src/ThemeLibrary.cs
 !/src/ThemePicker.cs
 !/src/app.manifest
@@ -79,6 +81,7 @@
 !/tests/BrowserImageTests.cs
 !/tests/ImageClientTests.cs
 !/tests/ImageFilesTests.cs
+!/tests/PaletteTests.cs
 !/tests/Program.cs
 !/tests/QueueTests.cs
 !/tests/QuickEditTests.cs
