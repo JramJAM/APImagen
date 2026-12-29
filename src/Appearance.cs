@@ -1,6 +1,9 @@
 using System.Runtime.InteropServices;
 using Avalonia;
-using Avalonia.Animation;
+using System.Diagnostics;
+using Avalonia.Animation.Easings;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Media;
@@ -69,7 +72,7 @@ internal sealed class Appearance : IDisposable
 
     private void ContrastChanged()
     {
-        fading?.Cancel();
+        StopFade();
         if (Library.Selected != "system") Apply();
         else Changed?.Invoke();
     }
@@ -77,7 +80,8 @@ internal sealed class Appearance : IDisposable
     private void Apply(bool animate = false)
     {
         var theme = Library.Current;
-        if (animate && !HighContrast) Fade();
+        if (animate && app.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+            BeginFade(desktop.Windows, !HighContrast && AnimationsEnabled());
         app.SetAppearance(Library.Selected switch
         {
             "system" => ThemeVariant.Default,
@@ -127,36 +131,83 @@ internal sealed class Appearance : IDisposable
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { return false; }
     }
 
-    private CancellationTokenSource? fading;
+    internal const int FadeMilliseconds = 200;
+    private static readonly Easing Curve = OperatingSystem.IsWindows()
+        ? new QuadraticEaseOut() : new SplineEasing(0, 0, .58, 1);
+    internal static double FrameOpacity(double milliseconds) =>
+        1 - Curve.Ease(Math.Clamp(milliseconds / FadeMilliseconds, 0, 1));
 
-    // Fade the content over the new background without taking a snapshot of
-    // the editor, its prompts or any images. Never animate contrast changes.
-    private void Fade()
+    private readonly List<(Panel Root, Border Layer, RenderTargetBitmap Frame)> layers = [];
+    private readonly Stopwatch elapsed = new();
+    private DispatcherTimer? timer;
+
+    // One temporary frame per visible editor or theme dialog. The live controls
+    // stay interactive. Never include key dialogs or write a frame to storage.
+    internal void BeginFade(IEnumerable<Window> windows, bool motion)
     {
-        if (app.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop || !AnimationsEnabled()) return;
-        fading?.Cancel();
-        fading?.Dispose();
-        fading = new();
-        foreach (var window in desktop.Windows)
+        StopFade();
+        if (!motion || HighContrast) return;
+        foreach (var window in windows)
         {
-            if (!window.IsVisible || window.Content is not Control content) continue;
-            var fade = new Animation
+            if (window is not (MainWindow or ThemePicker or ThemeManager) ||
+                !window.IsVisible || window.WindowState == WindowState.Minimized ||
+                window.Content is not Panel root || root.Bounds.Width < 1 || root.Bounds.Height < 1) continue;
+            var size = root.Bounds.Size;
+            // Bound temporary memory on large or high-DPI displays.
+            double scale = Math.Min(window.RenderScaling, Math.Sqrt(2_400_000 / (size.Width * size.Height)));
+            RenderTargetBitmap? frame = null;
+            try
             {
-                Duration = TimeSpan.FromMilliseconds(200),
-                Children =
+                frame = new RenderTargetBitmap(PixelSize.FromSize(size, scale), new Vector(96 * scale, 96 * scale));
+                frame.Render(root);
+                var layer = new Border
                 {
-                    new KeyFrame { Cue = new Cue(0), Setters = { new Setter(Visual.OpacityProperty, .72) } },
-                    new KeyFrame { Cue = new Cue(1), Setters = { new Setter(Visual.OpacityProperty, 1d) } }
-                }
-            };
-            _ = fade.RunAsync(content, fading.Token);
+                    Background = window.Background, IsHitTestVisible = false, ZIndex = int.MaxValue,
+                    Child = new Image { Source = frame, Stretch = Stretch.Fill }
+                };
+                root.Children.Add(layer);
+                layers.Add((root, layer, frame));
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException or OutOfMemoryException)
+            {
+                frame?.Dispose();
+            }
         }
+        if (layers.Count == 0) return;
+        var pending = timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+        pending.Tick += Advance;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (pending != timer) return;
+            elapsed.Restart();
+            pending.Start();
+        }, DispatcherPriority.Loaded);
+    }
+
+    private void Advance(object? sender, EventArgs args)
+    {
+        double ms = elapsed.Elapsed.TotalMilliseconds;
+        if (ms >= FadeMilliseconds || HighContrast) { StopFade(); return; }
+        double opacity = FrameOpacity(ms);
+        foreach (var layer in layers) layer.Layer.Opacity = opacity;
+    }
+
+    private void StopFade()
+    {
+        timer?.Stop();
+        timer = null;
+        foreach (var (root, layer, frame) in layers)
+        {
+            root.Children.Remove(layer);
+            layer.Child = null;
+            frame.Dispose();
+        }
+        layers.Clear();
     }
 
     public void Dispose()
     {
-        fading?.Cancel();
-        fading?.Dispose();
+        StopFade();
         app.ActualThemeVariantChanged -= VariantChanged;
         app.ContrastChanged -= ContrastChanged;
         app.SetPalette(null);

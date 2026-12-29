@@ -15,7 +15,7 @@ If you haven't installed JAM APImagen yet, follow the [installation steps](#inst
 3. Look at **Save to**. The default is **JAM APImagen** in your Pictures folder. Select **Change…** to choose another folder. Hover over the displayed folder to see its full path.
 4. Paste a description into **Prompt**. For example, “Change the background to pale blue. Keep the subject, framing and lighting unchanged.”
 
-![Empty JAM APImagen workspace on Linux showing Sunburst 2.6, Max quality, High complexity and Low moderation](docs/screenshots/workspace.png)
+![Empty JAM APImagen workspace showing Sunburst 2.6, Max quality, High complexity and Low moderation](docs/screenshots/workspace.png)
 
 The app starts with **Sunburst 2.6**, **Max** quality, **High** complexity and **Low** moderation. Max quality can cost more. Choose a lower quality before editing if you want to keep costs down. For standard filtering, choose Auto moderation.
 
@@ -119,7 +119,7 @@ The gallery, locks, queue and retries last only for this session. Keep the app o
 3. Drop, browse for or paste the next image whenever you’re ready. The prompt and settings stay in place. Press **Ctrl+Enter** again. You can switch between the gallery and a single source without losing submitted jobs.
 4. Once a result shows **Saved**, use **Open** to view the new PNG, **Show file** to locate it in your file manager or **Open folder** for the current destination. With several results, **All** shows the session list and **Preview** returns to the current single-image result.
 
-![Windows editor showing an alpine lake and sunset example with Sunburst 2.6, Max quality, High complexity, Low moderation and the Saved indicator](docs/screenshots/saved-edit.png)
+![Editor showing an alpine lake and sunset example with Sunburst 2.6, Max quality, High complexity, Low moderation and the Saved indicator](docs/screenshots/saved-edit.png)
 
 The screenshots use generated sample illustrations and offline simulated responses. No paid requests were made to create them.
 
@@ -138,15 +138,38 @@ The app remembers your selections, including Auto. If a saved choice is missing,
 
 ### Change the colors
 
-The **sun** shows light mode and the **moon** shows dark mode. Select the icon next to **JAM APImagen** to switch. Open the **palette** next to it and choose **System Default** to follow your desktop again. High contrast takes priority where the desktop reports it.
+Open **Color themes** with the palette button. A fresh installation starts with **13 JAM themes**, each with a light and a dark version. On your first update to this library, those same 26 versions replace the old list in the picker. Your previous theme files stay untouched. An old custom selection returns to **System Default**. A manual **Light** or **Dark** setting carries over. This reset happens once. APImagen remembers your choices, additions and removals across restarts and later updates.
 
-1. Open the palette and choose **Add/remove themes**, then **Add themes…**.
-2. Choose an individual theme or a collection exported by [JAM Theme Builder](https://github.com/JramJAM/Theme-Builder) as a version 2 JSON file.
-3. Choose **Back**, then select a preview to apply its colors immediately. Select **Done** to close the picker. The app remembers your choice.
+1. On a paired card, select the **sun** or **moon** to preview the other version. Only the sample album changes. Check the selected album, name field and buttons to see how the colors work together.
+2. Select the card to apply the version shown. Choose **Done** to close the picker.
+3. To switch later, select the sun or moon on the main toolbar. With a pair, this switches to its partner. With an unpaired theme or a standard mode, it switches to the opposite standard mode.
+4. To follow your desktop again, choose **System Default** in the picker. You can also right-click or **Shift+click** the toolbar sun or moon. High contrast takes priority while your desktop reports it.
 
-![Color themes picker showing System Default and four sample previews with the dark Harbor theme selected](docs/screenshots/themes.png)
+![Color themes picker with System Default, miniature album previews and controls to preview light and dark JAM themes](docs/screenshots/themes.png)
 
-The examples above are demo themes. Your library starts empty. Both versions keep a private local copy of imported colors, names and IDs. The original file stays untouched. In **Add/remove themes**, select **Remove** and **Confirm remove** to delete a local copy. Removing the current theme restores System Default.
+With a card focused, **Arrow keys**, **Home** and **End** select and apply a card. Use **Tab** to reach a preview button and **Space** to try the other version. **Esc** closes the picker and keeps the last applied choice.
+
+### Add, remove or export themes
+
+Open **Color themes** and choose **Add/remove themes**. The list shows light and dark versions separately.
+
+- **Add themes…** imports a local JSON theme or collection from [JAM Theme Builder](https://github.com/JramJAM/Theme-Builder). APImagen skips IDs already in your library and leaves the source file alone. Choose **Close** and select a card to apply it.
+- **Remove…** asks you to confirm with **Remove**. Only that version leaves your library. Its partner stays available as a single theme. Removing the active version restores **System Default**.
+- **Export…** beside a version saves it as JSON. For a linked pair, choose **Export theme…** for just that version, **Export light and dark together…** for one file containing both, or **Export light and dark separately…** to choose a folder and create two files in one step. Import both files to reunite the pair.
+- **Export collection…** saves the whole library in one JSON file. Choose a new file name for each export. For two separate files, choose a folder where neither name is in use.
+
+### Use the editor in a browser
+
+**Only pair a device you trust.** A paired browser can see your images and prompt, change the shared editor and submit paid edits. The API key and save folder stay on the desktop. Browser access starts off each time you launch the app.
+
+1. Select **Start Server** on the desktop. Open the displayed address on this computer or use the Tailscale address on a connected device if shown. Keep the address and code private. Do not expose the server to the public internet.
+2. Enter the eight-digit **One-time code** in the browser and choose **Connect**. Use **Pair** on the desktop to show the details again. Reloading the page requires a new code.
+3. Use **Browse** or **Import folder** to send images from your device to the desktop. Review the shared prompt, selection and request count before applying an edit. Results save on the desktop. Choose **Download PNG** for a copy on your device.
+4. Choose **Disconnect** to leave from this browser or **Stop Server** on the desktop to disconnect all browsers. Edits already queued continue.
+
+The browser shares the desktop's appearance. Under **Color themes** you can preview and apply cards. Imported themes use generic labels to keep private names off the browser.
+
+For **Add themes…** or **Export collection…**, open **Add/remove themes** and choose the action. To remove a version or export it alone or with its partner, first choose **Theme and mode**. Finish on the desktop, where you confirm the request and choose any files or folders. The browser receives no theme files or paths. Select **Block theme requests** on the desktop to decline and prevent further management requests until the server restarts.
 
 ### Keyboard shortcuts
 
@@ -162,14 +185,14 @@ The examples above are demo themes. Your library starts empty. Both versions kee
 
 ## System Requirements
 
-- A 64-bit x86 Windows 11 PC or a 64-bit x86 Linux desktop with X11 or XWayland. WSL 2 needs a graphical display such as WSLg. The Linux build was tested on Ubuntu 26.04 under WSL 2 with an isolated X11 display.
+- A 64-bit x86 Windows 11 PC or a 64-bit x86 Linux desktop with Wayland, X11 or XWayland. WSL 2 needs a graphical display such as WSLg. The Linux build was tested on Ubuntu 26.04 under WSL 2 with an isolated X11 display.
 - A connection to OpenAI, an API project with access to the selected model and available API billing. Check [API pricing](https://openai.com/api/pricing/) before editing.
 - A writable folder with room for your PNGs. Use a private folder if you do not want results synced by a cloud storage service.
 
 ## Installation
 
-1. Open the [latest JAM APImagen release](https://github.com/JramJAM/APImagen/releases/latest). Under **Assets**, choose the **JAM APImagen Windows ZIP** for Windows or the **JAM APImagen Linux tar.gz** for Linux. The **Source code** downloads are for developers.
-2. Extract the entire archive into a new folder. Keep the lowercase **app** folder beside the launcher. Both downloads include the .NET runtime and an offline copy of this manual in **app/README.md**.
+1. Open the [latest JAM APImagen release](https://github.com/JramJAM/APImagen/releases/latest). Under **Assets**, choose the ZIP starting with **JAM.APImagen-Windows-** for Windows or the tar.gz starting with **JAM.APImagen-Linux-** for Linux. The **Source code** downloads are for developers.
+2. Extract the entire archive into a new folder. Keep the lowercase **app** folder beside the launcher. Both downloads include the .NET runtime and an offline copy of this manual in **app/README.md**. Open it with a Markdown viewer to see the included screenshots.
 3. On Windows, double-click **JAM APImagen.exe**. On Linux, open **JAM APImagen** in the top folder. If prompted, allow it to run as a program. From a terminal in that folder, run `./"JAM APImagen"`.
 
 To update, finish any queued edits, save any results still in memory and close the old copy. Extract the new version into a separate folder and open it. Your saved preferences are stored separately. Keep any images you saved in the old folder.
@@ -179,7 +202,9 @@ To update, finish any queued edits, save any results still in memory and close t
 - **Apply prompt is unavailable** — Select valid images, wait for preparation to finish and enter a prompt of up to 32,000 characters. If replacing the image fails, choose it again before applying.
 - **Empty gallery or unavailable thumbnail** — Check that the folder contains supported images directly inside it. Damaged images do not stop you from selecting another. Import the folder again to refresh its contents.
 - **Queue appears paused** — Check for results marked **Needs save**. Free space or choose a writable folder, then retry saving those images. For a large selection, wait for the local file checks to complete.
-- **Theme will not import** — Use a version 2 export with five colors and all 40 color roles. The file and saved library each have a 2 MiB limit. The library holds up to 256 themes. IDs must be unique inside the file. Existing IDs are skipped.
+- **Theme will not import** — Choose a local JSON export from JAM Theme Builder. Each theme needs five colors and 40 color roles. The file and saved library each have a 16 MiB limit. IDs must be unique within the file, even if they differ only in capitalization.
+- **A paired theme shows only one version** — Import the other version too. The two versions must link to each other and use opposite modes.
+- **Only this computer can connect** — Check that Tailscale is connected on both devices and allows the connection. Stop and restart the server on the desktop to check again.
 - **Image is too large** — Use a still image up to 50 MiB, 50 megapixels and 16,384 pixels per side. The prepared upload must also fit the API data URL limit, roughly 15 MiB of image data. Export a smaller JPEG copy if necessary.
 - **Retry save appears** — Keep the app open. Free some space or choose another folder with **Change…**, then select **Retry save**. The result stays in memory and saving it again makes no API request. Closing and discarding it loses that result.
 - **Key, model or billing error** — Check the key, model permissions, organization verification and API usage limits in your OpenAI project.

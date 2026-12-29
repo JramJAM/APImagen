@@ -39,7 +39,9 @@ public partial class MainWindow
         var indices = library.Themes.Index().ToDictionary(entry => entry.Item, entry => entry.Index + 3);
         string[] roles = ["appBackground", "surface", "primaryText", "secondaryText", "navigationBackground",
             "navigationText", "selectedBackground", "selectedForeground", "inputBackground", "inputText",
-            "primaryAction", "onPrimaryAction"];
+            "primaryAction", "onPrimaryAction", "alternateSurface", "graphicAccent", "successBackground",
+            "successForeground", "decorativeBorder", "controlBorder", "selectedBorder", "inputBorder",
+            "secondaryAction", "onSecondaryAction"];
         object Sample(JamTheme theme, int number) => new
         {
             index = indices[theme], handle = handles[theme.Key], dark = theme.Dark,

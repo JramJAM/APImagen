@@ -99,6 +99,21 @@ internal static partial class Program
             cards.EnumerateArray().Any(card => card.GetProperty("first").GetProperty("name").GetString() == "Apple") &&
             initial.GetProperty("catalog").GetString() == catalog.GetProperty("catalog").GetString() &&
             editor.Appearance.Library.Selected == "system", "Read-only browser previews of all bundled pairs");
+        foreach (var card in cards.EnumerateArray())
+        foreach (string variant in new[] { "first", "second" })
+        {
+            var sampleColors = card.GetProperty(variant);
+            var theme = editor.Appearance.Library.Themes[sampleColors.GetProperty("index").GetInt32() - 3];
+            var colors = sampleColors.GetProperty("colors");
+            foreach (var role in new[] { "inputBackground", "inputBorder", "inputText", "selectedBackground",
+                "selectedForeground", "primaryAction", "onPrimaryAction", "secondaryAction", "onSecondaryAction",
+                "graphicAccent", "alternateSurface", "successBackground", "successForeground" })
+            {
+                var color = theme[role];
+                Check(colors.GetProperty(role).GetString() == $"#{color.R:X2}{color.G:X2}{color.B:X2}",
+                    "Browser album uses the candidate's colors");
+            }
+        }
         int light = cards[0].GetProperty("first").GetProperty("index").GetInt32();
         int dark = cards[0].GetProperty("second").GetProperty("index").GetInt32();
         var chosen = await Send("theme", dark);

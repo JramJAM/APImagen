@@ -127,22 +127,6 @@ internal static partial class Program
             "Readable fallback for low-contrast colors");
         static string Collection(params object[] themes) =>
             JsonSerializer.Serialize(new { schemaVersion = 2, collectionVersion = "2.0.0", themes });
-        File.WriteAllText(sample, JsonSerializer.Serialize(first), Encoding.UTF8);
-        library.Import(sample);
-        Check(library.Themes.Count == 27 && library.Selected == "dark", "Single theme with UTF-8 BOM");
-        string collection = Collection(first, second, third, fourth);
-        File.WriteAllText(sample, collection);
-        library.Import(sample);
-        Check(library.Themes.Count == 30 && File.ReadAllText(sample) == collection, "Collection import skips existing IDs");
-        var stale = new ThemeLibrary(directory);
-        foreach (var invalid in new[] { "invalid", Collection(first, first), Collection(new { schemaVersion = 1 }),
-            Collection(second).Replace("#F9F7EE", "invalid"), Collection(third).Replace("\"s1\"", "\"s9\""),
-            "{\"schemaVersion\":2,\"schemaVersion\":2}", new string('x', ThemeFile.MaxBytes + 1) })
-        {
-            File.WriteAllText(sample, invalid);
-            Check(!library.Import(sample).Contains(sample) && library.Themes.Count == 30, "Invalid import stays local");
-        }
-        File.Delete(sample);
         var picker = new ThemePicker(appearance)
         {
             ShowActivated = false, WindowDecorations = WindowDecorations.None, WindowStartupLocation = WindowStartupLocation.Manual,
@@ -155,22 +139,65 @@ internal static partial class Program
         var preview = (PalettePreview)Variant().Tag!;
         var light = preview.Alternate!;
         var dark = preview.Current;
-        Check(dark.Dark && !light.Dark && library.CreatePreviews(true).Count == 17, "Initial variants");
+        Check(dark.Dark && !light.Dark && library.CreatePreviews(true).Count == 13, "Initial variants");
         var card = Card(dark.Key);
-        var center = card.TranslatePoint(new Point(card.Bounds.Width / 2, card.Bounds.Height / 2), picker);
-        var hit = picker.InputHitTest(center!.Value) as Visual;
-        Check(hit == card || hit?.GetVisualAncestors().Contains(card) == true, "Clickable preview sample");
+        // The Wayland compositor can present the first layout after the window opens.
+        bool SampleIsClickable()
+        {
+            var center = card.TranslatePoint(new Point(card.Bounds.Width / 2, card.Bounds.Height / 2), picker);
+            if (center == null) return false;
+            var hit = picker.InputHitTest(center.Value) as Visual;
+            return hit == card || hit?.GetVisualAncestors().Contains(card) == true;
+        }
+        await Until(SampleIsClickable);
+        var pickerRoot = (Panel)picker.Content!;
+        bool HasFrame() => pickerRoot.Children.OfType<Border>().Any(b => b.Child is Image && !b.IsHitTestVisible);
+        Check(Appearance.FadeMilliseconds == 200 && Appearance.FrameOpacity(0) == 1 &&
+            Appearance.FrameOpacity(200) == 0 && Math.Abs(Appearance.FrameOpacity(100) -
+            (OperatingSystem.IsWindows() ? .25 : .3154)) < .01, "Platform fade timing and curve");
+        appearance.BeginFade([picker], false);
+        Check(!HasFrame(), "Reduced motion skips the previous frame");
         Click(Variant());
-        Check(preview.Current == light && appearance.IsDark && library.Selected == "dark" &&
+        Check(!HasFrame() && preview.Current == light && appearance.IsDark && library.Selected == "dark" &&
             new ThemeLibrary(directory).Selected == "dark", "Preview without applying");
+        appearance.BeginFade([picker], true);
+        Check(HasFrame() && SampleIsClickable(), "The old frame stays above the live picker without intercepting input");
         Click(Card(light.Key));
         Check(!appearance.IsDark && library.Current == light && Card(light.Key).Classes.Contains("chosen"),
             "Apply displayed variant");
         Click(Variant());
         Check(!Card(dark.Key).Classes.Contains("chosen") && library.Current == light, "Only the exact variant is checked");
+        appearance.BeginFade([editor, picker], true);
+        Check(pickerRoot.Children.OfType<Border>().Count(b => b.Child is Image) == 1, "Rapid changes replace the old frame");
         Click(editor.AppearanceButton);
         Check(appearance.IsDark && library.Current == dark && new ThemeLibrary(directory).Current?.Id == dark.Id,
             "Switch linked pair");
+        await Until(() => !HasFrame());
+        await Settle(picker);
+        Check(Equals(ToolTip.GetTip(editor.FolderLabel), folder) &&
+            editor.FolderLabel.Text == Path.Combine("…", "Pictures", "JAM APImagen") &&
+            library.Themes.Count == 26 && library.Themes.All(t => t.Bundled),
+            "Synthetic profile and only bundled themes before capture");
+        CaptureThemePicker(picker);
+        Console.WriteLine("Passed 200 ms appearance fade, rapid switching and paired album previews.");
+        File.WriteAllText(sample, JsonSerializer.Serialize(first), Encoding.UTF8);
+        await appearance.ImportAsync(sample);
+        Check(library.Themes.Count == 27 && library.Current?.Id == dark.Id, "Single theme with UTF-8 BOM");
+        string collection = Collection(first, second, third, fourth);
+        File.WriteAllText(sample, collection);
+        await appearance.ImportAsync(sample);
+        Check(library.Themes.Count == 30 && File.ReadAllText(sample) == collection, "Collection import skips existing IDs");
+        var stale = new ThemeLibrary(directory);
+        foreach (var invalid in new[] { "invalid", Collection(first, first), Collection(new { schemaVersion = 1 }),
+            Collection(second).Replace("#F9F7EE", "invalid"), Collection(third).Replace("\"s1\"", "\"s9\""),
+            "{\"schemaVersion\":2,\"schemaVersion\":2}", new string('x', ThemeFile.MaxBytes + 1) })
+        {
+            File.WriteAllText(sample, invalid);
+            Check(!library.Import(sample).Contains(sample) && library.Themes.Count == 30, "Invalid import stays local");
+        }
+        File.Delete(sample);
+        await Settle(picker);
+        Check(library.CreatePreviews(true).Count == 17, "New unpaired imports alongside the original pairs");
         var home = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Home };
         Card(dark.Key).RaiseEvent(home);
         Check(home.Handled && library.Selected == "system", "Home restores System Default");
@@ -182,11 +209,6 @@ internal static partial class Program
         Check(Card("theme:harbor").Classes.Contains("chosen") && Card("theme:dune").Bounds.Width > 200, "Card layout");
         Check(editor.Background is ISolidColorBrush bg && bg.Color == Color.Parse("#121E2D"), "Window colors");
         Check(editor.Prompt.Background is ISolidColorBrush input && input.Color == Color.Parse("#1D3045"), "Field colors");
-        Check(Equals(ToolTip.GetTip(editor.FolderLabel), folder) &&
-            editor.FolderLabel.Text == Path.Combine("…", "Pictures", "JAM APImagen") &&
-            library.Themes.Take(26).All(t => t.Bundled) && library.Themes.Skip(26).Select(t => t.Id).SequenceEqual(["harbor", "orchard", "iris", "dune"]),
-            "Synthetic profile and only defaults and the four sample themes before capture");
-        CaptureThemePicker(picker);
         Check(!stale.Select("light") && new ThemeLibrary(directory).Current?.Id == "harbor", "Protect newer changes");
         string file = Path.Combine(directory, ThemeLibrary.Generation, "appearance.dat");
         Check(!LocalProfile.Read<JsonElement>(file).GetRawText().Contains("unused-description-marker"),
@@ -199,7 +221,8 @@ internal static partial class Program
         Check(!appearance.IsDark && library.Current?.Id == "orchard", "Light custom theme");
         app.UpdateContrast(new PlatformColorValues { ThemeVariant = PlatformThemeVariant.Dark,
             ContrastPreference = ColorContrastPreference.High });
-        Check(appearance.HighContrast && !editor.AppearanceButton.IsEnabled &&
+        appearance.BeginFade([picker], true);
+        Check(!HasFrame() && appearance.HighContrast && !editor.AppearanceButton.IsEnabled &&
             app.Resources["Divider"] == Brushes.White, "High contrast takes priority");
         app.UpdateContrast(new PlatformColorValues { ThemeVariant = PlatformThemeVariant.Light });
         Check(!appearance.HighContrast && !appearance.IsDark && library.Current?.Id == "orchard",

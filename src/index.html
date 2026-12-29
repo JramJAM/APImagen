@@ -10,6 +10,7 @@
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <path id="pines" d="M0 0V-54l14 24-6-1 10 18 8-29 7 16-3-1 11 17 7-45 11 25-5-1 13 23 5-21 10 24 9-13 4 22 12-25 9 26 7-13 12 15 4-8 14 14 10-5 12 13L0 4Z"/>
     <symbol id="brand" viewBox="0 0 32 32">
       <path d="M4 20V8a4 4 0 0 1 4-4h10M28 16v8a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4l9-11 6 8 3-3 6 6"/>
       <path fill="currentColor" d="m25 2 1.5 5.5L32 9l-5.5 1.5L25 16l-1.5-5.5L18 9l5.5-1.5Z" stroke="none"/>
@@ -267,29 +268,56 @@
         <span class="sample" aria-hidden="true">
           <svg viewBox="0 0 288 116">
             <rect width="288" height="116" fill="var(--appBackground)"/>
-            <text x="9" y="17" font-size="12">Live preview</text>
-            <rect x="224" y="5" width="57" height="16" rx="8" fill="var(--selectedBackground)"/>
-            <text x="235" y="16" fill="var(--selectedForeground)">Normal</text>
-            <rect x="6" y="26" width="276" height="84" rx="5" fill="var(--surface)"/>
-            <rect x="6" y="26" width="64" height="84" rx="4" fill="var(--navigationBackground)"/>
+            <rect width="74" height="116" fill="var(--navigationBackground)"/>
             <g fill="var(--navigationText)">
-              <text x="14" y="43" font-size="11">Gallery</text><text x="14" y="61">Library</text>
-              <text x="14" y="98">Favorites</text>
+              <text x="10" y="20" font-size="13" font-weight="bold">Gallery</text>
+              <text x="11" y="42">Library</text><text x="11" y="88">Favorites</text>
             </g>
-            <rect x="10" y="66" width="55" height="17" rx="4" fill="var(--selectedBackground)"/>
-            <text x="14" y="78" fill="var(--selectedForeground)">Albums</text>
-            <text x="75" y="43" font-size="11">Edit album</text>
-            <g transform="translate(75 49)">
-              <rect width="103" height="54" fill="var(--s2)"/><circle cx="75" cy="16" r="10" fill="var(--s1)"/>
-              <path d="M0 40 29 10 52 30 69 21 103 47V54H0Z" fill="var(--s3)"/>
-              <path d="M0 35 37 47 80 30 103 42V54H0Z" fill="var(--s4)"/>
-              <path d="M0 46 18 41 65 51 103 44V54H0Z" fill="var(--s5)"/>
-            </g>
-            <text x="185" y="59" fill="var(--secondaryText)">Album name</text>
-            <rect x="185" y="64" width="90" height="17" rx="4" fill="var(--inputBackground)"/>
-            <text x="190" y="76" fill="var(--inputText)">Weekend away</text>
-            <rect x="229" y="86" width="46" height="17" rx="4" fill="var(--primaryAction)"/>
-            <text x="239" y="98" fill="var(--onPrimaryAction)">Save</text>
+            <rect x="6" y="51" width="63" height="19" rx="3" fill="var(--selectedBackground)" stroke="var(--selectedBorder)"/>
+            <text x="11" y="64" fill="var(--selectedForeground)" font-weight="600">Albums</text>
+            <text x="82" y="18" font-size="12" font-weight="bold">Edit album</text>
+            <rect x="224" y="6" width="56" height="16" rx="8" fill="var(--successBackground)"/>
+            <text x="252" y="17" text-anchor="middle" font-size="9" fill="var(--successForeground)">✓ Synced</text>
+            <rect x="81" y="27" width="199" height="82" rx="4" fill="var(--surface)" stroke="var(--decorativeBorder)"/>
+            <svg class="cover" x="86" y="32" viewBox="0 0 600 300" preserveAspectRatio="none">
+              <defs>
+                <linearGradient data-layer="sky" x2="0" y2="1">
+                  <stop stop-color="var(--alternateSurface)"/><stop offset=".63" stop-color="var(--s4)"/>
+                  <stop offset="1" stop-color="var(--graphicAccent)"/>
+                </linearGradient>
+                <linearGradient data-layer="lake" x2="0" y2="1">
+                  <stop stop-color="var(--s4)"/><stop offset="1" stop-color="var(--s5)"/>
+                </linearGradient>
+              </defs>
+              <rect class="sky" width="600" height="211"/>
+              <path d="M305 46h9m-4.5-4.5v9M523 27h6m-3-3v6M129 55h7m-3.5-3.5v7" stroke="var(--s1)" stroke-width="2"/>
+              <ellipse cx="410" cy="94" rx="81" ry="50.625" fill="var(--graphicAccent)"/>
+              <path d="M308 107l37-3 21-4 21 2 76 5zM38 83l57-7 28 3 49 4zM449 74l44-5 23 2 29 3z" fill="var(--s1)" opacity=".37"/>
+              <path d="M0 156l61-40 67 42 60-40 43 26 88-55 37 37 18-10 34 25 79-51 22 11 48-35 43 17v124H0Z" fill="var(--s4)"/>
+              <path d="M0 164l80-28 68 35 63-53 23 21 78-39-20 34 23-7 30 34 62-16 61-34 19-21 14 31 42-20 57-48v154H0Z" fill="var(--s5)" opacity=".54"/>
+              <path d="M0 178l45-45 28 8 42-39 22 17 76-63 25 25 21 6 33 33 15-7 80 57 26-9 45 30v17H0Z" fill="var(--s5)"/>
+              <path d="M82 132l33-30 22 17 76-63 25 25 21 6 33 33-39-24-4 10-15-9-13-16-7 19-9-6-15 22 1-11-32 22-2-11-23 15-16-18-7 12-5-4z" fill="var(--primaryText)"/>
+              <path d="M213 56l-28 44-28 16-23 15 29-33zm2 8 23 17 21 6 33 33-39-24-4 10-15-9z" fill="var(--s4)" opacity=".56"/>
+              <path d="M0 130l92 30 36-9 70 25 22-8 87 32 18 5H0ZM600 106l-38-7-75 48-23-5-95 36-37 18-30 10h298z" fill="var(--s2)" opacity=".58"/>
+              <rect class="lake" y="203" width="600" height="97"/>
+              <path d="M0 203h600l-53 15-66-4-93 27 16-17-46-5-51-12-35 19-49 22-43-19-65-1L0 274z" fill="var(--s5)" opacity=".55"/>
+              <path d="M390 210h56m-50 7h18m-12 6h34m-45 7h22m-14 9h42m-28 9h12m-35 12h27" stroke="var(--graphicAccent)" stroke-width="3"/>
+              <path d="M0 171l54 6 45 16 33-1 54 11 71 6-257 6zm600-32-42 12-25 15-26 4-41 16-57 5-48 9-51 4 290 1zM0 214l71 8 82 32 50 5 74 29 44 12H0zm600 12-66 14-33 24-47 7-66 29h212z" fill="var(--s2)"/>
+              <g fill="var(--s2)">
+                <use href="#pines" transform="translate(0 183)"/>
+                <use href="#pines" transform="translate(600 158) scale(-1 1.1)"/>
+                <use href="#pines" transform="translate(0 239) scale(.9 1.3)"/>
+                <use href="#pines" transform="translate(600 244) scale(-.9 1.2)"/>
+              </g>
+            </svg>
+            <text x="181" y="44" fill="var(--secondaryText)" font-weight="600">Album name</text>
+            <rect x="181" y="51" width="94" height="19" rx="3" fill="var(--inputBackground)" stroke="var(--inputBorder)"/>
+            <text x="186" y="64" fill="var(--inputText)">Weekend away</text>
+            <rect x="188" y="78" width="45" height="19" rx="3" fill="var(--secondaryAction)" stroke="var(--controlBorder)"/>
+            <text x="210.5" y="91" text-anchor="middle" fill="var(--onSecondaryAction)">Cancel</text>
+            <rect x="237" y="78" width="38" height="19" rx="3" fill="var(--primaryAction)"/>
+            <text x="256" y="91" text-anchor="middle" fill="var(--onPrimaryAction)" font-weight="bold">Save</text>
+            <rect x=".5" y=".5" width="287" height="115" rx="6" fill="none" stroke="var(--controlBorder)"/>
           </svg>
           <span class="swatches"><i></i><i></i><i></i><i></i><i></i></span>
         </span>

@@ -12,7 +12,8 @@ from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from privacy import (BATCH_IMAGES, BATCH_REVISION, FIRST_MANUAL_IMAGES, FIRST_MANUAL_REVISIONS,
+from privacy import (BATCH_IMAGES, BATCH_REVISION, DECEMBER_26_IMAGES, DECEMBER_26_REVISIONS,
+                     FIRST_MANUAL_IMAGES, FIRST_MANUAL_REVISIONS,
                      IMAGES, LEGACY_IMAGES, LEGACY_REVISIONS,
                      QUEUE_IMAGES, QUEUE_REVISION, QUICK_EDIT_IMAGES, QUICK_EDIT_REVISION,
                      ROTATION_IMAGES, ROTATION_REVISION, THEMES, THEMES_SHA256, approved_images, manifest_paths)
@@ -73,6 +74,9 @@ class ImageApprovalTests(unittest.TestCase):
         self.assertNotEqual(ROTATION_IMAGES, FIRST_MANUAL_IMAGES)
         self.assertEqual(FIRST_MANUAL_IMAGES.keys(), IMAGES.keys())
         self.assertNotEqual(FIRST_MANUAL_IMAGES, IMAGES)
+        self.assertEqual(len(DECEMBER_26_REVISIONS), 10)
+        self.assertEqual(DECEMBER_26_IMAGES.keys(), IMAGES.keys())
+        self.assertNotEqual(DECEMBER_26_IMAGES, IMAGES)
         self.assertEqual(len(IMAGES), 8)
         self.assertIn("docs/screenshots/themes.png", IMAGES)
         current = (None, "f" * 40, "HEAD", QUICK_EDIT_REVISION[:7], BATCH_REVISION[:7],
@@ -83,12 +87,13 @@ class ImageApprovalTests(unittest.TestCase):
                                   ((QUEUE_REVISION,), QUEUE_IMAGES),
                                   ((ROTATION_REVISION,), ROTATION_IMAGES),
                                   (FIRST_MANUAL_REVISIONS, FIRST_MANUAL_IMAGES),
+                                  (DECEMBER_26_REVISIONS, DECEMBER_26_IMAGES),
                                   (current, IMAGES)):
             for revision in revisions:
                 self.assertIs(approved_images(revision), images)
                 self.assertEqual(manifest_paths(self.manifest(images), revision=revision), images)
                 for other in (LEGACY_IMAGES, QUICK_EDIT_IMAGES, BATCH_IMAGES, QUEUE_IMAGES, ROTATION_IMAGES,
-                              FIRST_MANUAL_IMAGES, IMAGES):
+                              FIRST_MANUAL_IMAGES, DECEMBER_26_IMAGES, IMAGES):
                     if images == other:
                         continue
                     with self.assertRaises(ValueError):

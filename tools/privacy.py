@@ -81,7 +81,20 @@ FIRST_MANUAL_IMAGES = {
     "docs/screenshots/themes.png": "5f192aa24f0022fd2df97fcc80177e069f1a7b17a6653d69984ccf0b8672b29f",
     "docs/screenshots/workspace.png": "3c4306c7f85838fef86766b9d6ed4503b5eb4b1e8251638475c6f751f52c998e",
 }
-IMAGES = {
+# Keep the exact images reviewed for the December 26 manual pinned to its commits.
+DECEMBER_26_REVISIONS = frozenset({
+    "204a754c4532c2a711eeecb7414c7ced01d60c1c",
+    "fbbd5e97e03c909eb20510ba7e48446f12ed6f6c",
+    "519ac8f516a899c393de21d2486918edb6623275",
+    "bd9b21b917551d27d25df6884f6c320dd532de7e",
+    "00f36f33e568c4cd680d6ae8e47d59e4f49a55aa",
+    "da7439f257aafa60df37039db4dd08a1e5bd0051",
+    "55316e453e5a521f0c4a242f85f066da1b8f19df",
+    "291e93030eba67bbec1bd43c8b047601628a162a",
+    "815b1d95f5e55e0afa0aa68998a804d8476ee850",
+    "99e519577512042b7f381a3c8a3a9c6dd4378b14",
+})
+DECEMBER_26_IMAGES = {
     **ICONS,
     "docs/screenshots/queue.png": "3fa3cb59a2f0b675206b39b44665f50c99b5d92464199a160343903f141e4e86",
     "docs/screenshots/quick-edit.png": "54a99d51a039b6e34908579eabef3c25771195a2a49b0433b8ac5f8dc164add0",
@@ -89,6 +102,15 @@ IMAGES = {
     "docs/screenshots/saved-edit.png": "a5937ccc714376e9611d228dbeccbf0c62bde43988110b9bcdd857a4e6785a53",
     "docs/screenshots/themes.png": "5f192aa24f0022fd2df97fcc80177e069f1a7b17a6653d69984ccf0b8672b29f",
     "docs/screenshots/workspace.png": "5da045f6fe918f1245ce68db0f3110b8c037dc9d8a0c3abe5ac50ff10c18fe52",
+}
+IMAGES = {
+    **ICONS,
+    "docs/screenshots/queue.png": "a5255b56b531b546c40f66e9f665c9e6faeb51b461514fc2839b19c776285d5a",
+    "docs/screenshots/quick-edit.png": "7ed451e6fcd2365a1393876b00cac6f1684dcd61488cb82d5eb7a54e0fea196a",
+    "docs/screenshots/rotation.png": "17d9ffbc92a3da4a22be6f6c3f33fa9fce8d9a631c9c01e2ab216c2e36667777",
+    "docs/screenshots/saved-edit.png": "ffa67b09c7d017cbeff18ddbe8aa2d410e43d5b35b6b7f54fa6af70cd9fbfb2d",
+    "docs/screenshots/themes.png": "33a59382f3de4c4c0d255d966495c46457c4e9879822bab8a14a3f2be4d559f3",
+    "docs/screenshots/workspace.png": "af4037171c50403170d5137d604ffc8df8831da4d560e00aca31715f82e2ba8d",
 }
 TEXT = re.compile(
     r"(?:\.gitignore|\.gitattributes|\.githooks/(?:pre-commit|pre-push|commit-msg|privacy)"
@@ -159,6 +181,8 @@ def approved_images(revision: str | None) -> dict[str, str]:
         return ROTATION_IMAGES
     if revision in FIRST_MANUAL_REVISIONS:
         return FIRST_MANUAL_IMAGES
+    if revision in DECEMBER_26_REVISIONS:
+        return DECEMBER_26_IMAGES
     return IMAGES
 
 

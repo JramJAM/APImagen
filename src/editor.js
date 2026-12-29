@@ -16,8 +16,27 @@ function fill(select, labels, index) {
     if (select.selectedIndex !== index) select.selectedIndex = index;
 }
 
-function setTheme(state) {
+// As in the GTK picker, animate only a change of applied appearance. The
+// browser retargets transitions from the currently displayed colors. Keep
+// the rule active for a full fade after the most recent switch.
+let fadeFrame;
+function setTheme(state, previous) {
     const root = document.documentElement;
+    if (!previous || !state || previous.contrast || state.contrast || document.hidden) {
+        cancelAnimationFrame(fadeFrame);
+        root.classList.remove("fading");
+    } else if (state.theme !== previous.theme || state.dark !== previous.dark ||
+        (state.catalog !== previous.catalog && state.palette)) {
+        cancelAnimationFrame(fadeFrame);
+        root.classList.add("fading");
+        let start;
+        function finish(now) {
+            start ??= now;
+            if (now - start < 200) fadeFrame = requestAnimationFrame(finish);
+            else root.classList.remove("fading");
+        }
+        fadeFrame = requestAnimationFrame(finish);
+    }
     if (state) root.dataset.mode = state.dark ? "dark" : "light";
     else delete root.dataset.mode;
     root.classList.toggle("contrast", Boolean(state?.contrast));
@@ -154,6 +173,12 @@ function colorThemes(api, change) {
     function create({ first, second }, overrides) {
         const root = clone("themeCard").firstElementChild;
         const card = { current: first, alternate: second, root, order: Math.min(first.index, second?.index ?? first.index) };
+        // Each cover has its own gradient stops, even when two cards show
+        // different modes. Only numeric catalog positions enter local IDs.
+        for (const gradient of root.querySelectorAll("linearGradient")) {
+            gradient.id = gradient.dataset.layer + card.order;
+            root.querySelector("." + gradient.dataset.layer).setAttribute("fill", "url(#" + gradient.id + ")");
+        }
         root.querySelector(".themeOption").disabled = $("systemTheme").disabled;
         root.querySelector(".themeOption").onclick = () => change("theme", { value: card.current.index });
         root.querySelector(".variant").onclick = () => {
@@ -689,9 +714,9 @@ function startSession(token) {
         else if (next.prompt !== state.prompt) conflict = true;
         const reset = !state || state.images[0]?.id !== next.images[0]?.id || state.sort !== next.sort;
         const newJobs = !state || state.jobs.at(-1)?.number !== next.jobs.at(-1)?.number;
+        setTheme(next, state);
         state = next;
         $("session").hidden = false;
-        setTheme(state);
         updateThemes(state);
         for (const field of fields) fill($(field), state.choices[field], state.options[field]);
         $("parallel").selectedIndex = state.parallel - 1;
