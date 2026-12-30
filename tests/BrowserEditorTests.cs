@@ -16,7 +16,9 @@ internal static partial class Program
         const string credential = "offline-browser";
         var mock = new MockEdit(SampleArt.Landscape(true));
         var profile = new LocalProfile(Path.Combine(root, "profile"), null, Path.Combine(root, ParentMarker, LeafMarker));
-        var editor = new MainWindow(profile, new ImageClient(mock)) { ShowActivated = false, ShowInTaskbar = false };
+        var defaults = Path.Combine(Directory.CreateDirectory(root).FullName, "JAM Themes.json");
+        File.Copy(ThemeLibrary.DefaultPath, defaults);
+        var editor = new MainWindow(profile, new ImageClient(mock), defaultPath: defaults) { ShowActivated = false, ShowInTaskbar = false };
         editor.Show();
         var jobs = editor.Queue.Jobs;
         Check(editor.BrowserServer == null && Equals(editor.ServerButton.Content, "Start Server"), "Server off on launch");
@@ -186,6 +188,33 @@ internal static partial class Program
         await Send("theme", light, expected: 409);
         revision = currentRevision;
         Check(!editor.OwnedWindows.Any(), "Reject stale management requests");
+        // Even a replacement of the installed file can carry private labels.
+        // Reopening reads the files independently and invalidates the prior revision.
+        File.WriteAllText(defaults, new System.Text.Json.Nodes.JsonObject
+        {
+            ["themes"] = new System.Text.Json.Nodes.JsonArray(addition.DeepClone())
+        }.ToJsonString());
+        var changed = await Send("themes");
+        Check(changed.GetProperty("cards").GetArrayLength() == 1, "Personal override hides a replaced default");
+        await Send("theme", light, expected: 409);
+        await Send("state");
+        addition["id"] = "private-theme-marker-alternate";
+        File.WriteAllText(defaults, new System.Text.Json.Nodes.JsonObject
+        {
+            ["themes"] = new System.Text.Json.Nodes.JsonArray(addition.DeepClone())
+        }.ToJsonString());
+        var redacted = (await Send("themes")).GetProperty("cards");
+        Check(redacted.GetArrayLength() == 2 && redacted.EnumerateArray().All(c =>
+            c.GetProperty("first").GetProperty("name").GetString()!.StartsWith("Custom theme ")),
+            "Browser redacts both editable sources");
+        File.Delete(defaults);
+        Check((await Send("themes")).GetProperty("cards").GetArrayLength() == 1, "Browser with personal themes only");
+        File.Copy(ThemeLibrary.DefaultPath, defaults);
+        var restoredCards = (await Send("themes")).GetProperty("cards");
+        handle = restoredCards.EnumerateArray().Single(c => c.GetProperty("second").ValueKind != JsonValueKind.Null &&
+            c.GetProperty("second").GetProperty("name").GetString() == "Apple")
+            .GetProperty("second").GetProperty("handle").GetString()!;
+        await Send("state");
         var custom = (await Send("themes")).GetProperty("cards").EnumerateArray()
             .Single(c => c.GetProperty("second").ValueKind == JsonValueKind.Null).GetProperty("first");
         Check(custom.GetProperty("name").GetString()!.StartsWith("Custom theme ", StringComparison.Ordinal) &&

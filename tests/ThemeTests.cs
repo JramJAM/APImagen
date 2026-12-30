@@ -100,7 +100,9 @@ internal static partial class Program
         var app = (App)Application.Current!;
         app.RequestedThemeVariant = ThemeVariant.Dark;
         var mock = new MockEdit(SampleArt.Landscape(true));
-        var editor = new MainWindow(profile, new ImageClient(mock)) { ShowActivated = false, ShowInTaskbar = false };
+        string installed = Path.Combine(root, "JAM Themes.json");
+        File.Copy(ThemeLibrary.DefaultPath, installed);
+        var editor = new MainWindow(profile, new ImageClient(mock), defaultPath: installed) { ShowActivated = false, ShowInTaskbar = false };
         editor.Show();
         await Settle(editor);
         var appearance = editor.Appearance;
@@ -188,7 +190,7 @@ internal static partial class Program
         await Settle(picker);
         Check(Equals(ToolTip.GetTip(editor.FolderLabel), folder) &&
             editor.FolderLabel.Text == Path.Combine("…", "Pictures", "JAM APImagen") &&
-            library.Themes.Count == 26 && library.Themes.All(t => t.Bundled),
+            library.PublicDefaultLabels && library.Themes.Count == 26 && library.Themes.All(t => t.Bundled),
             "Synthetic profile and only bundled themes before capture");
         CaptureThemePicker(picker);
         Console.WriteLine("Passed 200 ms appearance fade, rapid switching and paired prompt previews.");
@@ -248,6 +250,24 @@ internal static partial class Program
         Click(Card("theme:iris"));
         picker.Close();
         await open;
+        string personal = Path.Combine(directory, "User Themes.json");
+        var updated = ThemeFile.Read(personal, out var original);
+        var iris = updated["themes"]!.AsArray().Single(t => t!["id"]!.ToString() == "iris")!;
+        iris["name"] = "Recolored";
+        iris["swatches"]!["s1"] = "#131A23";
+        ThemeFile.Save(personal, updated, original);
+        File.WriteAllText(installed, "damaged catalog");
+        Click(editor.PaletteButton);
+        var personalOnly = editor.OwnedWindows.OfType<ThemePicker>().Single();
+        await Settle(personalOnly);
+        Check(library.Current is { Id: "iris", Name: "Recolored" } &&
+            editor.Background is ISolidColorBrush live && live.Color == Color.Parse("#131A23") &&
+            library.Themes.Count == 4 && library.Warning != null &&
+            personalOnly.GetVisualDescendants().OfType<Button>().Count(b => b.Classes.Contains("preview")) == 5,
+            "Desktop picker reopens on a damaged catalog with independent personal cards");
+        personalOnly.Close();
+        await Settle(editor);
+        File.Copy(ThemeLibrary.DefaultPath, installed, overwrite: true);
         Click(editor.PaletteButton);
         var reopened = editor.OwnedWindows.OfType<ThemePicker>().Single();
         await Settle(reopened);

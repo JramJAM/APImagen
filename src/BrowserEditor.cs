@@ -34,14 +34,17 @@ public partial class MainWindow
     // unknown fields and the library file itself on the desktop.
     private object BrowserThemes(BrowserSession session)
     {
+        // A request for the picker can discover a replaced collection. A
+        // desktop confirmation in progress keeps its original target.
+        if (!OwnedWindows.Any(w => w.IsVisible)) appearance.Reload();
         var library = appearance.Library;
         var handles = session.ThemeHandles(library.Themes);
         var indices = library.Themes.Index().ToDictionary(entry => entry.Item, entry => entry.Index + 3);
         object Sample(JamTheme theme, int number) => new
         {
             index = indices[theme], handle = handles[theme.Key], dark = theme.Dark,
-            name = theme.Bundled ? theme.Name : $"Custom theme {number}",
-            description = theme.Bundled ? theme.Description : "",
+            name = theme.Bundled && library.PublicDefaultLabels ? theme.Name : $"Custom theme {number}",
+            description = theme.Bundled && library.PublicDefaultLabels ? theme.Description : "",
             colors = new
             {
                 appBackground = Hex(theme["appBackground"]), surface = Hex(theme["surface"]),
@@ -139,7 +142,7 @@ public partial class MainWindow
             }).ToArray(),
             dark = appearance.IsDark, contrast = appearance.HighContrast,
             partner = appearance.Library.Current is { } active && appearance.Library.Partner(active) is { } partner
-                ? partner.Bundled ? $"{partner.Name} ({partner.Mode})" : $"the linked {partner.Mode} theme"
+                ? partner.Bundled && appearance.Library.PublicDefaultLabels ? $"{partner.Name} ({partner.Mode})" : $"the linked {partner.Mode} theme"
                 : null,
             theme = Array.IndexOf(ThemeIds(), appearance.Library.Selected),
             themeManagerOpen = session.ThemeManagerOpen,

@@ -222,7 +222,7 @@ internal static class ThemeFile
             throw new InvalidDataException();
     }
 
-    internal static byte[] Save(string path, JsonObject document, byte[]? expected)
+    internal static byte[] Save(string path, JsonObject document, byte[]? expected, bool installed = false)
     {
         var bytes = Serialize(document);
         string target = Path.GetFullPath(path);
@@ -246,6 +246,13 @@ internal static class ThemeFile
                 if (File.GetAttributes(target).HasFlag(FileAttributes.ReadOnly)) throw new UnauthorizedAccessException();
                 using var existing = File.Open(target, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
                 if (!expected.AsSpan().SequenceEqual(ReadBytes(existing))) throw new IOException();
+                if (!OperatingSystem.IsWindows())
+                {
+                    var mode = File.GetUnixFileMode(target);
+                    const UnixFileMode write = UnixFileMode.UserWrite | UnixFileMode.GroupWrite | UnixFileMode.OtherWrite;
+                    if ((mode & write) == 0) throw new UnauthorizedAccessException();
+                    if (installed) File.SetUnixFileMode(temp, mode & (UnixFileMode)0x1ff);
+                }
                 File.Replace(temp, target, null);
             }
             created = false;

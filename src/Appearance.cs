@@ -21,9 +21,9 @@ internal sealed class Appearance : IDisposable
     public bool UseMica => !HighContrast && Library.Current == null;
     public string? Warning => Library.Warning;
 
-    public Appearance(string directory)
+    public Appearance(string directory, string? defaultPath = null)
     {
-        Library = new ThemeLibrary(directory);
+        Library = new ThemeLibrary(directory, defaultPath);
         app.ActualThemeVariantChanged += VariantChanged;
         app.ContrastChanged += ContrastChanged;
         // A new profile already follows the app's desktop preference.
@@ -52,10 +52,26 @@ internal sealed class Appearance : IDisposable
         else Changed?.Invoke();
     }
 
+    internal void Reload()
+    {
+        var before = Library.Current;
+        string selected = Library.Selected;
+        if (Library.Reload()) RefreshSelection(before, selected);
+    }
+
+    private void RefreshSelection(JamTheme? before, string selected)
+    {
+        if (selected != Library.Selected || !System.Text.Json.Nodes.JsonNode.DeepEquals(before?.Record, Library.Current?.Record))
+            Apply(animate: true);
+        else Changed?.Invoke();
+    }
+
     internal async Task<string> ImportAsync(string path)
     {
+        var before = Library.Current;
+        string selected = Library.Selected;
         string result = await Library.ImportAsync(path);
-        Changed?.Invoke();
+        RefreshSelection(before, selected);
         return result;
     }
 

@@ -27,6 +27,7 @@ internal sealed class ThemePicker : Window
     public ThemePicker(Appearance appearance)
     {
         this.appearance = appearance;
+        appearance.Reload();
         Title = "Color themes  ·  JAM APImagen";
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
@@ -389,7 +390,7 @@ internal sealed class ThemeManager : Window
                 new TextBlock { Text = "Your themes", FontSize = 22, FontWeight = FontWeight.SemiBold },
                 new TextBlock
                 {
-                    Text = "Add a JSON theme or collection. APImagen skips existing IDs and leaves the original file unchanged.",
+                    Text = "Add a JSON theme or collection to User Themes.json. A personal version takes priority over the same ID in JAM Themes.json.",
                     TextWrapping = TextWrapping.Wrap
                 },
                 new WrapPanel { Children = { add, export } }
@@ -407,7 +408,7 @@ internal sealed class ThemeManager : Window
         };
         var layout = new DockPanel { Margin = new Thickness(20), Children = { heading, footer, viewport } };
         Content = new Panel { Children = { layout } };
-        AutomationProperties.SetName(viewport, "Imported themes");
+        AutomationProperties.SetName(viewport, "Installed and personal themes");
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         add.Click += async (_, _) => await Import();
         export.Click += async (_, _) => await Export();
@@ -436,6 +437,7 @@ internal sealed class ThemeManager : Window
         rows.Children.Clear();
         foreach (var theme in appearance.Library.Themes)
         {
+            string owner = theme.Bundled ? "JAM Themes.json" : "User Themes.json";
             var labels = new StackPanel
             {
                 VerticalAlignment = VerticalAlignment.Center,
@@ -446,10 +448,10 @@ internal sealed class ThemeManager : Window
                         Text = theme.Name.ReplaceLineEndings(" "), TextTrimming = TextTrimming.CharacterEllipsis,
                         FontWeight = FontWeight.SemiBold
                     },
-                    new TextBlock { Classes = { "secondary" }, Text = $"{theme.Mode} · {theme.Id.ReplaceLineEndings(" ")}" }
+                    new TextBlock { Classes = { "secondary" }, Text = $"{theme.Mode} · {owner} · {theme.Id.ReplaceLineEndings(" ")}" }
                 }
             };
-            string identity = $"{theme.Name}, {theme.Mode} ({theme.Id})";
+            string identity = $"{theme.Name}, {theme.Mode} ({theme.Id}), {owner}";
             ToolTip.SetTip(labels, identity);
             var commands = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
             var row = new DockPanel { Children = { commands, labels } };
@@ -481,7 +483,8 @@ internal sealed class ThemeManager : Window
 
     private void ConfirmRemove(JamTheme theme)
     {
-        string prompt = $"Remove “{theme.Name}” ({theme.Mode}) from your color themes?" +
+        string owner = theme.Bundled ? "JAM Themes.json" : "User Themes.json";
+        string prompt = $"Remove “{theme.Name}” ({theme.Mode}) from {owner}?" +
             (appearance.Library.Current == theme ? " This will restore System Default." : "");
         Ask(prompt, ("Remove", () =>
         {

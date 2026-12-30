@@ -41,7 +41,7 @@ public partial class MainWindow : Window
 
     public MainWindow() : this(LocalProfile.Current(), new ImageClient(), loopbackOnly: false) { }
 
-    internal MainWindow(LocalProfile profile, ImageClient client, bool loopbackOnly = true)
+    internal MainWindow(LocalProfile profile, ImageClient client, bool loopbackOnly = true, string? defaultPath = null)
     {
         browserLoopbackOnly = loopbackOnly;
         this.profile = profile;
@@ -56,7 +56,7 @@ public partial class MainWindow : Window
             if (e.Property == IsExtendedIntoWindowDecorationsProperty || e.Property == WindowDecorationsProperty)
                 FitWorkspace();
         };
-        appearance = new Appearance(profile.ProfileDirectory);
+        appearance = new Appearance(profile.ProfileDirectory, defaultPath);
         appearance.Changed += RefreshAppearance;
         // Click has no modifiers. Read them from the input that activates the button.
         AppearanceButton.AddHandler(PointerPressedEvent, (_, e) =>
