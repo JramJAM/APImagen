@@ -141,6 +141,16 @@ internal static partial class Program
         var dark = preview.Current;
         Check(dark.Dark && !light.Dark && library.CreatePreviews(true).Count == 13, "Initial variants");
         var card = Card(dark.Key);
+        void CheckPromptSample(JamTheme candidate)
+        {
+            var label = card.GetVisualParent()!.GetVisualDescendants().OfType<TextBlock>()
+                .Single(t => t.Text == "Apply prompt");
+            Check(label.Parent is Border { Background: ISolidColorBrush fill } &&
+                fill.Color == candidate["primaryAction"] && label.Foreground is ISolidColorBrush ink &&
+                ink.Color == Appearance.Readable(candidate, "onPrimaryAction", fill.Color),
+                "The passive prompt preview follows the displayed variant");
+        }
+        CheckPromptSample(dark);
         // The Wayland compositor can present the first layout after the window opens.
         bool SampleIsClickable()
         {
@@ -158,6 +168,8 @@ internal static partial class Program
         appearance.BeginFade([picker], false);
         Check(!HasFrame(), "Reduced motion skips the previous frame");
         Click(Variant());
+        await Settle(picker);
+        CheckPromptSample(light);
         Check(!HasFrame() && preview.Current == light && appearance.IsDark && library.Selected == "dark" &&
             new ThemeLibrary(directory).Selected == "dark", "Preview without applying");
         appearance.BeginFade([picker], true);
@@ -179,7 +191,7 @@ internal static partial class Program
             library.Themes.Count == 26 && library.Themes.All(t => t.Bundled),
             "Synthetic profile and only bundled themes before capture");
         CaptureThemePicker(picker);
-        Console.WriteLine("Passed 200 ms appearance fade, rapid switching and paired album previews.");
+        Console.WriteLine("Passed 200 ms appearance fade, rapid switching and paired prompt previews.");
         File.WriteAllText(sample, JsonSerializer.Serialize(first), Encoding.UTF8);
         await appearance.ImportAsync(sample);
         Check(library.Themes.Count == 27 && library.Current?.Id == dark.Id, "Single theme with UTF-8 BOM");

@@ -1,4 +1,3 @@
-using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -324,7 +323,7 @@ internal sealed class ThemePicker : Window
             ToolTip.SetTip(Apply, detail.IsVisible ? $"{label}\n{detail.Text}" : label);
             if (theme == null) return;
             mode.Text = theme.Mode;
-            sample.Child = AlbumSample.Create(theme);
+            sample.Child = PromptSample.Create(theme);
             if (Variant == null) return;
             symbol.Data = (Geometry)Application.Current!.Resources[theme.Dark ? "MoonIcon" : "SunIcon"]!;
             ToolTip.SetTip(Variant, Preview!.ToggleHelp);
@@ -633,11 +632,41 @@ internal sealed class ThemeManager : Window
     });
 }
 
-// A fictional album built exclusively from the candidate's color roles and swatches.
-internal sealed class AlbumSample(JamTheme theme) : Control
+// A passive miniature of APImagen's original image and Apply prompt preview.
+// Only the containing card can be activated.
+internal static class PromptSample
 {
     internal static Control Create(JamTheme theme)
     {
+        SolidColorBrush Ink(string role, string fill) => new(Appearance.Readable(theme, role, theme[fill]));
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,144"), ColumnSpacing = 12 };
+        row.Children.Add(new Border
+        {
+            Background = new SolidColorBrush(theme["surface"]), CornerRadius = new CornerRadius(6),
+            Child = new PathIcon
+            {
+                Data = (Geometry)Application.Current!.Resources["ImageIcon"]!,
+                Width = 36, Height = 32, Margin = default, HorizontalAlignment = HorizontalAlignment.Center,
+                Foreground = Ink("primaryText", "surface")
+            }
+        });
+        var action = new Border
+        {
+            Background = new SolidColorBrush(theme["primaryAction"]), CornerRadius = new CornerRadius(6),
+            Child = new TextBlock
+            {
+                Text = "Apply prompt", FontSize = 16, FontWeight = FontWeight.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
+                Foreground = Ink("onPrimaryAction", "primaryAction")
+            }
+        };
+        Grid.SetColumn(action, 1);
+        row.Children.Add(action);
+        var sample = new Border
+        {
+            Width = 288, Height = 116, Padding = new Thickness(16), CornerRadius = new CornerRadius(6),
+            Background = new SolidColorBrush(theme["appBackground"]), Child = row
+        };
         var strip = new UniformGrid { Rows = 1, ColumnSpacing = 3, Height = 15 };
         foreach (var color in theme.Swatches)
             strip.Children.Add(new Border
@@ -650,118 +679,9 @@ internal sealed class AlbumSample(JamTheme theme) : Control
             Spacing = 8, Margin = new Thickness(0, 0, 0, 8),
             Children =
             {
-                new Viewbox { Child = new AlbumSample(theme) { Width = 288, Height = 116 }, MaxHeight = 160 },
+                new Viewbox { Child = sample, MaxHeight = 160 },
                 strip
             }
         };
-    }
-
-    public override void Render(DrawingContext context)
-    {
-        SolidColorBrush Brush(string role) => new(theme[role]);
-        void Box(string fill, double x, double y, double w, double h, double r = 4, string? border = null) =>
-            context.DrawRectangle(Brush(fill), border == null ? null : new Pen(Brush(border)), new Rect(x, y, w, h), r, r);
-        void Label(string text, double x, double y, string role, int size = 10, bool bold = false) =>
-            context.DrawText(new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
-                new Typeface(FontFamily.Default, weight: bold ? FontWeight.Bold : FontWeight.Normal),
-                size, Brush(role)), new Point(x, y));
-
-        void Landscape(Rect area)
-        {
-            using var clip = context.PushClip(new RoundedRect(area, 4));
-            using var scale = context.PushTransform(Matrix.CreateScale(area.Width / 600, area.Height / 300) *
-                Matrix.CreateTranslation(area.X, area.Y));
-            var colors = theme.Swatches.ToArray();
-            var accent = theme["graphicAccent"];
-            void Gradient(double y, double h, params GradientStop[] stops)
-            {
-                var brush = new LinearGradientBrush { StartPoint = RelativePoint.TopLeft,
-                    EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative) };
-                foreach (var stop in stops) brush.GradientStops.Add(stop);
-                context.DrawRectangle(brush, null, new Rect(0, y, 600, h));
-            }
-            void Ridge(Color color, string path, double opacity = 1) =>
-                context.DrawGeometry(new SolidColorBrush(color, opacity), null, Geometry.Parse(path));
-
-            // A fixed mountain lake. Only the candidate's swatches and roles change.
-            Gradient(0, 211, new(theme["alternateSurface"], 0), new(colors[3], .63), new(accent, 1));
-            var random = new Random(1945);
-            var stars = new SolidColorBrush(colors[0], .65);
-            for (int i = 0; i < 43; ++i)
-                context.DrawEllipse(stars, null, new Point(random.Next(600), random.Next(108)), 1.2, 1);
-            double radius = OperatingSystem.IsWindows() ? 81 : 41;
-            context.DrawEllipse(new SolidColorBrush(accent), null, new Point(410, 94), radius,
-                radius * area.Width / (2 * area.Height));
-            Ridge(colors[3], "M0 156L61 116 128 158 188 118 231 144 319 89 408 141 487 90 509 101 557 66 600 83V208H0Z");
-            Ridge(colors[4], "M0 164L80 136 148 171 211 118 312 100 345 161 487 90 501 121 600 53V208H0Z", .54);
-            Ridge(colors[4], "M0 178L45 133 73 141 115 102 137 119 213 56 238 81 259 87 292 120 307 113 458 191V208H0Z");
-            Ridge(theme["primaryText"], "M82 132L115 102 137 119 213 56 238 81 259 87 292 120 249 106 221 81 214 100 205 94 190 116 157 116 134 131 118 113Z");
-            Ridge(colors[1], "M0 130L92 160 128 151 198 176 220 168 325 205H0ZM600 106L562 99 487 147 464 142 302 206H600Z", .58);
-            Gradient(203, 97, new(colors[3], 0), new(colors[4], 1));
-            Ridge(colors[4], "M0 203H600L481 214 388 241 404 224 307 207 223 248 180 229 115 228 0 274Z", .55);
-            var reflection = new SolidColorBrush(accent, .9);
-            for (int i = 0; i < 24; ++i)
-                context.DrawRectangle(reflection, null, new Rect(386 + random.Next(34), 205 + i * 3, random.Next(1, 51), 2));
-            Ridge(colors[1], "M0 171L99 193 257 209 0 219ZM600 139L466 186 310 204 600 210ZM0 214L153 254 321 300H0ZM600 226L501 264 388 300H600Z");
-            var trees = new StreamGeometry();
-            using (var path = trees.Open())
-            {
-                foreach (int bank in new[] { 1, -1 })
-                foreach (int y in new[] { 177, 234 })
-                for (int x = 0; x < (y == 177 ? 210 : 154); x += 4)
-                {
-                    double left = bank == 1 ? x : 600 - x, bottom = y + x * (y == 177 ? .17 : .28);
-                    double height = random.Next(18, 80) * (1 - x / 260d);
-                    path.BeginFigure(new Point(left - height * .18, bottom), true);
-                    path.LineTo(new Point(left, bottom - height));
-                    path.LineTo(new Point(left + height * .18, bottom));
-                    path.EndFigure(true);
-                }
-            }
-            context.DrawGeometry(new SolidColorBrush(colors[1]), null, trees);
-        }
-
-        if (OperatingSystem.IsLinux())
-        {
-            Box("appBackground", .5, .5, 287, 115, 6);
-            Label("Live preview", 9, 4, "primaryText", 12, true);
-            Box("selectedBackground", 223, 5, 58, 16, 8);
-            Label("Normal", 233, 6, "selectedForeground", 9, true);
-            Box("surface", 6, 26, 276, 84, 5);
-            Box("navigationBackground", 6, 26, 64, 84);
-            Label("Gallery", 14, 31, "navigationText", 11, true);
-            Label("Library", 14, 51, "navigationText", 9, true);
-            Box("selectedBackground", 10, 66, 55, 17);
-            Label("Albums", 14, 68, "selectedForeground", 9, true);
-            Label("Favorites", 14, 88, "navigationText", 9, true);
-            Label("Edit album", 75, 31, "primaryText", 11, true);
-            Landscape(new Rect(75, 49, 103, 54));
-            Label("Album name", 185, 49, "secondaryText", 9, true);
-            Box("inputBackground", 185, 64, 90, 17);
-            Label("Weekend away", 190, 66, "inputText", 9, true);
-            Box("primaryAction", 229, 86, 46, 17);
-            Label("Save", 239, 87, "onPrimaryAction", 10, true);
-            return;
-        }
-
-        Box("appBackground", .5, .5, 287, 115, 6, "controlBorder");
-        Box("navigationBackground", 1, 1, 72, 114, 5);
-        Label("Gallery", 10, 8, "navigationText", 13, true);
-        Label("Library", 10, 35, "navigationText");
-        Box("selectedBackground", 6, 54, 61, 20);
-        Label("Albums", 10, 57, "selectedForeground", 10, true);
-        Label("Favorites", 10, 80, "navigationText");
-        Label("Edit album", 81, 6, "primaryText", 12, true);
-        Box("successBackground", 224, 5, 56, 16, 8);
-        Label("✓  Synced", 230, 7, "successForeground", 9);
-        Box("surface", 80, 27, 200, 82, 5, "decorativeBorder");
-        Landscape(new Rect(85, 32, 90, 72));
-        Label("Album name", 182, 35, "secondaryText", 10, true);
-        Box("inputBackground", 182, 52, 92, 19, 3, "inputBorder");
-        Label("Weekend away", 186, 55, "inputText");
-        Box("secondaryAction", 182, 80, 46, 20, 3, "controlBorder");
-        Label("Cancel", 188, 83, "onSecondaryAction");
-        Box("primaryAction", 232, 80, 42, 20);
-        Label("Save", 240, 83, "onPrimaryAction", 10, true);
     }
 }

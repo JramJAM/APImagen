@@ -173,12 +173,6 @@ function colorThemes(api, change) {
     function create({ first, second }, overrides) {
         const root = clone("themeCard").firstElementChild;
         const card = { current: first, alternate: second, root, order: Math.min(first.index, second?.index ?? first.index) };
-        // Each cover has its own gradient stops, even when two cards show
-        // different modes. Only numeric catalog positions enter local IDs.
-        for (const gradient of root.querySelectorAll("linearGradient")) {
-            gradient.id = gradient.dataset.layer + card.order;
-            root.querySelector("." + gradient.dataset.layer).setAttribute("fill", "url(#" + gradient.id + ")");
-        }
         root.querySelector(".themeOption").disabled = $("systemTheme").disabled;
         root.querySelector(".themeOption").onclick = () => change("theme", { value: card.current.index });
         root.querySelector(".variant").onclick = () => {

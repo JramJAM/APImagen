@@ -37,17 +37,18 @@ public partial class MainWindow
         var library = appearance.Library;
         var handles = session.ThemeHandles(library.Themes);
         var indices = library.Themes.Index().ToDictionary(entry => entry.Item, entry => entry.Index + 3);
-        string[] roles = ["appBackground", "surface", "primaryText", "secondaryText", "navigationBackground",
-            "navigationText", "selectedBackground", "selectedForeground", "inputBackground", "inputText",
-            "primaryAction", "onPrimaryAction", "alternateSurface", "graphicAccent", "successBackground",
-            "successForeground", "decorativeBorder", "controlBorder", "selectedBorder", "inputBorder",
-            "secondaryAction", "onSecondaryAction"];
         object Sample(JamTheme theme, int number) => new
         {
             index = indices[theme], handle = handles[theme.Key], dark = theme.Dark,
             name = theme.Bundled ? theme.Name : $"Custom theme {number}",
             description = theme.Bundled ? theme.Description : "",
-            colors = roles.ToDictionary(role => role, role => Hex(theme[role])),
+            colors = new
+            {
+                appBackground = Hex(theme["appBackground"]), surface = Hex(theme["surface"]),
+                primaryText = Hex(Appearance.Readable(theme, "primaryText", theme["surface"])),
+                primaryAction = Hex(theme["primaryAction"]),
+                onPrimaryAction = Hex(Appearance.Readable(theme, "onPrimaryAction", theme["primaryAction"]))
+            },
             swatches = theme.Swatches.Select(Hex).ToArray()
         };
         return new

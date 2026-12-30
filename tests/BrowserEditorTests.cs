@@ -105,13 +105,16 @@ internal static partial class Program
             var sampleColors = card.GetProperty(variant);
             var theme = editor.Appearance.Library.Themes[sampleColors.GetProperty("index").GetInt32() - 3];
             var colors = sampleColors.GetProperty("colors");
-            foreach (var role in new[] { "inputBackground", "inputBorder", "inputText", "selectedBackground",
-                "selectedForeground", "primaryAction", "onPrimaryAction", "secondaryAction", "onSecondaryAction",
-                "graphicAccent", "alternateSurface", "successBackground", "successForeground" })
+            foreach (var role in new[] { "appBackground", "surface", "primaryText", "primaryAction", "onPrimaryAction" })
             {
-                var color = theme[role];
+                var color = role switch
+                {
+                    "primaryText" => Appearance.Readable(theme, role, theme["surface"]),
+                    "onPrimaryAction" => Appearance.Readable(theme, role, theme["primaryAction"]),
+                    _ => theme[role]
+                };
                 Check(colors.GetProperty(role).GetString() == $"#{color.R:X2}{color.G:X2}{color.B:X2}",
-                    "Browser album uses the candidate's colors");
+                    "Browser prompt preview uses the candidate's colors");
             }
         }
         int light = cards[0].GetProperty("first").GetProperty("index").GetInt32();
