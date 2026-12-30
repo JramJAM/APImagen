@@ -138,23 +138,28 @@ The app remembers your selections, including Auto. If a saved choice is missing,
 
 ### Change the colors
 
-Open **Color themes** with the palette button. A fresh installation starts with **13 JAM themes**, each with a light and a dark version. On your first update to this library, those same 26 versions replace the old list in the picker. Your previous theme files stay untouched. An old custom selection returns to **System Default**. A manual **Light** or **Dark** setting carries over. This reset happens once. APImagen remembers your choices, additions and removals across restarts and later updates.
+Open **Color themes** with the palette button. The download includes 13 JAM themes with light and dark versions. **System Default** comes first, followed by the themes in alphabetical order.
 
-1. On a paired card, select the **sun** or **moon** to preview the other version. Only the sample album changes. Check the selected album, name field and buttons to see how the colors work together.
+1. Select the **sun** or **moon** on a paired card to try the other version. Only the miniature APImagen editor changes. Compare the image icon, color strip and **Apply prompt** button before choosing.
 2. Select the card to apply the version shown. Choose **Done** to close the picker.
 3. To switch later, select the sun or moon on the main toolbar. With a pair, this switches to its partner. With an unpaired theme or a standard mode, it switches to the opposite standard mode.
 4. To follow your desktop again, choose **System Default** in the picker. You can also right-click or **Shift+click** the toolbar sun or moon. High contrast takes priority while your desktop reports it.
 
-![Color themes picker with System Default, miniature album previews and controls to preview light and dark JAM themes](docs/screenshots/themes.png)
+![Color themes picker with System Default, miniature APImagen editors and controls to preview light and dark JAM themes](docs/screenshots/themes.png)
 
 With a card focused, **Arrow keys**, **Home** and **End** select and apply a card. Use **Tab** to reach a preview button and **Space** to try the other version. **Esc** closes the picker and keeps the last applied choice.
 
 ### Add, remove or export themes
 
-Open **Color themes** and choose **Add/remove themes**. The list shows light and dark versions separately.
+Open **Color themes** and choose **Add/remove themes**. The list shows each version and the file it belongs to.
 
-- **Add themes…** imports a local JSON theme or collection from [JAM Theme Builder](https://github.com/JramJAM/Theme-Builder). APImagen skips IDs already in your library and leaves the source file alone. Choose **Close** and select a card to apply it.
-- **Remove…** asks you to confirm with **Remove**. Only that version leaves your library. Its partner stays available as a single theme. Removing the active version restores **System Default**.
+- **Installed themes** come from `app/assets/JAM Themes.json` inside the extracted folder. Replacing this file replaces all installed themes, including any changes you made. A new copy can bring back removed defaults.
+- **Personal themes** stay in `User Themes.json` in your APImagen settings folder. The first successful import creates it. Personal themes and your personal selection still work if the installed file changes or goes missing.
+
+APImagen reads both files at startup and when you reopen **Color themes**. It leaves older combined libraries untouched and ignores them. Standard Light and Dark choices carry over. An unavailable selection falls back to **System Default**. You can still import themes if both files are missing.
+
+- **Add themes…** imports a local JSON theme or collection from [JAM Theme Builder](https://github.com/JramJAM/Theme-Builder). APImagen adds themes to the personal file and leaves the import source alone. It skips unchanged defaults and existing personal IDs. A personal theme takes priority over an installed theme with the same ID, regardless of capitalization. Different IDs can share a name. Choose **Close** and select a card to apply it.
+- **Remove…** asks you to confirm with **Remove**. This edits the file shown in the confirmation. Removing a personal override reveals the installed version. Removing one partner leaves the other available. Removing the active version restores **System Default**.
 - **Export…** beside a version saves it as JSON. For a linked pair, choose **Export theme…** for just that version, **Export light and dark together…** for one file containing both, or **Export light and dark separately…** to choose a folder and create two files in one step. Import both files to reunite the pair.
 - **Export collection…** saves the whole library in one JSON file. Choose a new file name for each export. For two separate files, choose a folder where neither name is in use.
 
@@ -167,7 +172,7 @@ Open **Color themes** and choose **Add/remove themes**. The list shows light and
 3. Use **Browse** or **Import folder** to send images from your device to the desktop. Review the shared prompt, selection and request count before applying an edit. Results save on the desktop. Choose **Download PNG** for a copy on your device.
 4. Choose **Disconnect** to leave from this browser or **Stop Server** on the desktop to disconnect all browsers. Edits already queued continue.
 
-The browser shares the desktop's appearance. Under **Color themes** you can preview and apply cards. Imported themes use generic labels to keep private names off the browser.
+The browser shares the desktop's appearance. Under **Color themes** you can preview and apply cards. Personal themes and themes from a modified installed file use generic labels to keep private names off the browser.
 
 For **Add themes…** or **Export collection…**, open **Add/remove themes** and choose the action. To remove a version or export it alone or with its partner, first choose **Theme and mode**. Finish on the desktop, where you confirm the request and choose any files or folders. The browser receives no theme files or paths. Select **Block theme requests** on the desktop to decline and prevent further management requests until the server restarts.
 

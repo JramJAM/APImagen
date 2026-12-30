@@ -103,7 +103,7 @@ DECEMBER_26_IMAGES = {
     "docs/screenshots/themes.png": "5f192aa24f0022fd2df97fcc80177e069f1a7b17a6653d69984ccf0b8672b29f",
     "docs/screenshots/workspace.png": "5da045f6fe918f1245ce68db0f3110b8c037dc9d8a0c3abe5ac50ff10c18fe52",
 }
-IMAGES = {
+DECEMBER_29_IMAGES = {
     **ICONS,
     "docs/screenshots/queue.png": "a5255b56b531b546c40f66e9f665c9e6faeb51b461514fc2839b19c776285d5a",
     "docs/screenshots/quick-edit.png": "7ed451e6fcd2365a1393876b00cac6f1684dcd61488cb82d5eb7a54e0fea196a",
@@ -111,6 +111,10 @@ IMAGES = {
     "docs/screenshots/saved-edit.png": "ffa67b09c7d017cbeff18ddbe8aa2d410e43d5b35b6b7f54fa6af70cd9fbfb2d",
     "docs/screenshots/themes.png": "33a59382f3de4c4c0d255d966495c46457c4e9879822bab8a14a3f2be4d559f3",
     "docs/screenshots/workspace.png": "af4037171c50403170d5137d604ffc8df8831da4d560e00aca31715f82e2ba8d",
+}
+IMAGES = {
+    **DECEMBER_29_IMAGES,
+    "docs/screenshots/themes.png": "8a3b21bbc06718121ce66607298de823504bc250cab6ba1c6a330abc139bd9d5",
 }
 TEXT = re.compile(
     r"(?:\.gitignore|\.gitattributes|\.githooks/(?:pre-commit|pre-push|commit-msg|privacy)"
@@ -183,6 +187,12 @@ def approved_images(revision: str | None) -> dict[str, str]:
         return FIRST_MANUAL_IMAGES
     if revision in DECEMBER_26_REVISIONS:
         return DECEMBER_26_IMAGES
+    if revision in {
+        "bb9c5a722170cf34f91453f2990d17da1cb3407d",
+        "13d772d07d6b9c133c047ee0ce96822924815dc0",
+        "8f538ac5e3adba90babda187290c05ba38916f37",
+    }:
+        return DECEMBER_29_IMAGES
     return IMAGES
 
 
